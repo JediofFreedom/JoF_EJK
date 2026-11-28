@@ -28,6 +28,8 @@ from pathlib import Path
 # The files the client agrees to install (Update_ValidPath in cl_update.cpp):
 # programs and libraries beside it, and pk3s in base/ and EternalJK/.
 INSTALLABLE = re.compile(r"(?:(?:base|EternalJK)/[A-Za-z0-9_.-]+\.pk3|[A-Za-z0-9_.-]+\.(?:exe|dll))", re.IGNORECASE)
+# The GameData folder the install puts third-party license texts in.
+LICENSES_DIR = "licenses"
 # Retail game files the client never removes (Update_RetailFile).
 RETAIL = {"base/assets0.pk3", "base/assets1.pk3", "base/assets2.pk3", "base/assets3.pk3", "jamp.exe", "jasp.exe"}
 # /update offers stable and beta releases only, never alpha ones.
@@ -163,7 +165,10 @@ def main():
     if ("-beta." in args.tag) != (args.channel == "beta"):
         sys.exit(f"--channel {args.channel} does not match --tag {args.tag}")
 
-    files = sorted(path for path in args.gamedata.rglob("*") if path.is_file())
+    # Third-party license texts ship in the release downloads but not through /update:
+    # the client rejects the whole manifest if it names any file outside INSTALLABLE.
+    files = sorted(path for path in args.gamedata.rglob("*") if path.is_file()
+                   and path.relative_to(args.gamedata).parts[0] != LICENSES_DIR)
     names = [path.relative_to(args.gamedata).as_posix() for path in files]
     if not files:
         sys.exit(f"{args.gamedata} holds no files")
