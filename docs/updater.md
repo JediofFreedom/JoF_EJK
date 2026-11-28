@@ -67,7 +67,9 @@ the client trusts only what the release signing key signed:
 - the SHA-512 and size of the downloaded zip, and of every file unpacked from it;
 - every path: only `.exe` and `.dll` files beside the client, and `.pk3` files in
   `base/` and `EternalJK/`. Nothing else is ever written, so not even a signed
-  manifest can drop a config or reach outside the install folder.
+  manifest can drop a config or reach outside the install folder. The third-party
+  license texts the install puts in `licenses/` are left out of the update package
+  for this reason; they ship in the release downloads.
 
 **Optional pk3s.** Every file in the manifest has a `since`: the release from
 which every release up to this one has shipped it. `make_update_package.py` works
