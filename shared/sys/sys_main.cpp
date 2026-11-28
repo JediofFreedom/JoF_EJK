@@ -761,6 +761,13 @@ int main ( int argc, char* argv[] )
 
 	Sys_InstallCrashHandler();
 
+#ifdef _WIN32
+	// Every mounted pk3 keeps a stdio stream open, and the Windows CRT allows only
+	// 512 by default. Large installs (~470 pk3s) ran out and failed with
+	// "Couldn't open ...pk3". 8192 is the CRT maximum.
+	_setmaxstdio( 8192 );
+#endif
+
 	Sys_PlatformInit();
 #if defined(_DEBUG) && !defined(DEDICATED) && defined(WIN32)
 	CON_CreateConsoleWindow();
