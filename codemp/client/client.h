@@ -119,7 +119,7 @@ typedef struct clientActive_s {
 									// cleared when CL_AdjustTimeDelta looks at it
 	qboolean	newSnapshots;		// set on parse of any valid packet
 
-	gameState_t	gameState;			// configstrings
+	gameStateExtended_t	gameState;	// configstrings
 	char		mapname[MAX_QPATH];	// extracted from CS_SERVERINFO
 
 	int			parseEntitiesNum;	// index (not anded off) into cl_parse_entities[]
@@ -170,7 +170,7 @@ typedef struct clientActive_s {
 	// big stuff at end of structure so most offsets are 15 bits or less
 	clSnapshot_t	snapshots[PACKET_BACKUP];
 
-	entityState_t	entityBaselines[MAX_GENTITIES];	// for delta compression when not in previous frame
+	entityState_t	entityBaselines[MAX_GENTITIES_EXTENDED];	// for delta compression when not in previous frame (jofents: up to 2046)
 
 	entityState_t	parseEntities[MAX_PARSE_ENTITIES];
 
@@ -239,6 +239,12 @@ typedef struct clientConnection_s {
 	int			demoTokenBitEnd;		// bit position after anti-spoof token (for demo stripping)
 	int			challenge;					// from the server to use for connecting
 	int			checksumFeed;				// from the server for checksum calculations
+
+	qboolean	serverOffersJof64;			// its getinfo reply has jof64\1: more than 32 player slots
+	char		serverGame[MAX_QPATH];		// its getinfo reply's game (fs_game)
+	qboolean	serverOffersJofents;		// its getinfo reply has jofents\2048: entity numbers above 1023
+	qboolean	askedJofents;				// our connect userinfo had jofents=2048
+	int			entityBits;					// entity number width of this gamestate and its snapshots: 0 = classic
 
 	// these are our reliable messages that go to the server
 	int			reliableSequence;
@@ -568,6 +574,11 @@ void CL_StartHunkUsers( void );
 
 qboolean CL_GetSnapshot( int snapshotNumber, snapshot_t *snapshot );
 qboolean CL_GetDefaultState( int index, entityState_t *state );
+int CL_ClientSlots( void );	// 32, or up to 64 on a server with more than 32 player slots
+qboolean CL_CgameHasClientSlots( void );	// the loaded cgame can show more than 32 players
+qboolean CL_CgameHasExtendedEntities( void );	// the loaded cgame takes entity numbers above 1023
+qboolean CL_RefuseExtendedSlots( void );	// stop asking this server for them and join it again; qfalse if already stopped
+void CL_FreeUnstartedCGame( void );
 qboolean CL_GetServerCommand( int serverCommandNumber );
 qboolean CL_GetUserCmd( int cmdNumber, usercmd_t *ucmd );
 void CL_SetUserCmdValue( int userCmdValue, float sensitivityScale, float mPitchOverride, float mYawOverride, float mSensitivityOverride, int fpSel, int invenSel );
@@ -615,7 +626,15 @@ int CL_SJK_ChatLineCount(int *revision);	// the SJK chat menu's history (ui)
 qboolean CL_SJK_ChatLine(int index, char *who, int whoSize, char *text, int textSize, char *client, int clientSize, qboolean *inAll);
 void CL_SJK_SaidInAll(const char *id);	// the cgame saw a message's copy in All chat
 qboolean CL_SJK_ToChatBox(const sjkChatLine_t *line);	// cl_cgameapi.cpp
+typedef void (QDECL *drawChatGif_t)( int x, int y, int w, int h, int cols, int rows, const byte *data );
+extern drawChatGif_t cl_drawChatGif;
+extern cvar_t *cl_sjkChatGifs;	// GIPHY links in SJK chat show their GIF (cl_sjk.cpp)
+int CL_SJK_DrawGif(const char *id, float x, float y, float w, float h);	// cl_sjk_gif.cpp, sjkGifStatus_t
 qboolean CL_SJK_ServerSession(char *serverId, int serverIdSize, char *mapname, int mapnameSize);	// cl_parse.cpp
+// Where the player is, for SJK's slot claims (cl_sjk.cpp): in no game server's match,
+// connected but not in the match yet, or in it.
+typedef enum { SJK_PLACE_NONE, SJK_PLACE_LOADING, SJK_PLACE_HERE } sjkPlaceKind_t;
+sjkPlaceKind_t CL_SJK_Place(char *server, int serverSize, int *slot, char *name, int nameSize);	// cl_parse.cpp
 void CL_SayToServer(const char *text);	// cl_keys.cpp
 
 qboolean CL_CheckPaused(void);
@@ -709,6 +728,14 @@ extern qboolean con_alert;
 void	SCR_Init (void);
 void	SCR_UpdateScreen (void);
 void	SCR_UpdateScreenAndInput (void);
+void CL_LoadProfileStage(const char *stage, int started);
+void CL_LoadProfilePresented(void);
+enum clLoadProfileEvent_t {
+	CL_LOAD_CONNECT_SETUP, CL_LOAD_CHALLENGE_SENT, CL_LOAD_CHALLENGE_ACCEPTED,
+	CL_LOAD_CONNECT_SENT, CL_LOAD_CONNECT_ACCEPTED, CL_LOAD_SERVER_PACKET,
+	CL_LOAD_GAMESTATE, CL_LOAD_CGAME_READY, CL_LOAD_SNAPSHOT, CL_LOAD_ACTIVE
+};
+void CL_LoadProfileEvent(clLoadProfileEvent_t event);
 
 void	SCR_DebugGraph (float value, int color);
 
@@ -741,6 +768,7 @@ void CIN_DrawCinematic (int handle);
 void CIN_SetExtents (int handle, int x, int y, int w, int h);
 void CIN_SetLooping (int handle, qboolean loop);
 void CIN_UploadCinematic(int handle);
+bool CIN_IsHandleInUse(int handle);
 void CIN_CloseAllVideos(void);
 
 //

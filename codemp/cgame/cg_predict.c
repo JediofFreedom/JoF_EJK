@@ -207,7 +207,7 @@ void CG_BuildSolidList( void ) {
 
 static QINLINE qboolean CG_VehicleClipCheck(centity_t *ignored, trace_t *trace)
 {
-	if (!trace || trace->entityNum < 0 || trace->entityNum >= ENTITYNUM_WORLD)
+	if (!trace || trace->entityNum < 0 || !BG_REAL_ENTITYNUM( trace->entityNum ))
 	{ //it's alright then
 		return qtrue;
 	}
@@ -280,9 +280,22 @@ static void CG_ClipMoveToEntities ( const vec3_t start, const vec3_t mins, const
 	entityState_t	*ent;
 	clipHandle_t 	cmodel;
 	vec3_t		bmins, bmaxs;
+	vec3_t		traceMins, traceMaxs;
 	vec3_t		origin, angles;
 	centity_t	*cent;
 	centity_t	*ignored = NULL;
+	qboolean	validTraceBounds = qtrue;
+
+	// Like SV_Trace, bound the entire sweep with a one-unit margin. Encoded
+	// entity boxes do not rotate, so disjoint bounds cannot affect this trace.
+	for (i = 0; i < 3; ++i)
+	{
+		const float traceMin = mins ? mins[i] : 0.0f;
+		const float traceMax = maxs ? maxs[i] : 0.0f;
+		if (traceMin > traceMax) validTraceBounds = qfalse;
+		traceMins[i] = (start[i] < end[i] ? start[i] : end[i]) + traceMin - 1.0f;
+		traceMaxs[i] = (start[i] > end[i] ? start[i] : end[i]) + traceMax + 1.0f;
+	}
 
 	if (skipNumber != -1 && skipNumber != ENTITYNUM_NONE)
 	{
@@ -297,7 +310,7 @@ static void CG_ClipMoveToEntities ( const vec3_t start, const vec3_t mins, const
 			continue;
 		}
 
-		if ( ent->number > MAX_CLIENTS &&
+		if ( ent->number > CLIENT_SLOTS &&
 			 (ent->genericenemyindex-MAX_GENTITIES==cg.predictedPlayerState.clientNum || ent->genericenemyindex-MAX_GENTITIES==cg.predictedVehicleState.clientNum) )
 //		if (ent->number > MAX_CLIENTS && cg.snap && ent->genericenemyindex && (ent->genericenemyindex-MAX_GENTITIES) == cg.snap->ps.clientNum)
 		{ //rww - method of keeping objects from colliding in client-prediction (in case of ownership)
@@ -375,6 +388,20 @@ static void CG_ClipMoveToEntities ( const vec3_t start, const vec3_t mins, const
 				BG_VehicleAdjustBBoxForOrientation(cent->m_pVehicle, cent->lerpOrigin, bmins, bmaxs,
 											cent->currentState.number, MASK_PLAYERSOLID, NULL);
 				cent->m_pVehicle->m_vOrientation = old;
+			}
+
+			// Vehicle bounds must be adjusted before this check. Keep unusual
+			// inverted boxes on the original path rather than assuming validity.
+			if (validTraceBounds && bmins[0] <= bmaxs[0] &&
+				bmins[1] <= bmaxs[1] && bmins[2] <= bmaxs[2] &&
+				(traceMins[0] > cent->lerpOrigin[0] + bmaxs[0] ||
+				 traceMins[1] > cent->lerpOrigin[1] + bmaxs[1] ||
+				 traceMins[2] > cent->lerpOrigin[2] + bmaxs[2] ||
+				 traceMaxs[0] < cent->lerpOrigin[0] + bmins[0] ||
+				 traceMaxs[1] < cent->lerpOrigin[1] + bmins[1] ||
+				 traceMaxs[2] < cent->lerpOrigin[2] + bmins[2]))
+			{
+				continue;
 			}
 
 			cmodel = trap->CM_TempModel( bmins, bmaxs, 0 );
@@ -970,8 +997,8 @@ static QINLINE void CG_EntityStateToPlayerState( entityState_t *s, playerState_t
 }
 #endif
 
-playerState_t cgSendPSPool[ MAX_GENTITIES ];
-playerState_t *cgSendPS[MAX_GENTITIES];
+playerState_t cgSendPSPool[ MAX_GENTITIES_EXTENDED ];
+playerState_t *cgSendPS[MAX_GENTITIES_EXTENDED];
 
 //#define _PROFILE_ES_TO_PS
 
@@ -988,7 +1015,7 @@ void CG_PmoveClientPointerUpdate()
 
 	memset(&cgSendPSPool[0], 0, sizeof(cgSendPSPool));
 
-	for ( i = 0 ; i < MAX_GENTITIES ; i++ )
+	for ( i = 0 ; i < MAX_GENTITIES_EXTENDED ; i++ )
 	{
 		cgSendPS[i] = &cgSendPSPool[i];
 
@@ -1052,7 +1079,7 @@ qboolean cg_vehPmoveSet = qfalse;
 static QINLINE int FindGrappleHook( int clientNum ) {
 	int i;
 	centity_t *cent = NULL;
-	for ( i = 0; i < MAX_GENTITIES; i++ ) {
+	for ( i = 0; i < MAX_GENTITIES_EXTENDED; i++ ) {
 		cent = &cg_entities[i];
 
 		if ( cent && cent->currentValid && cent->currentState.eType == ET_MISSILE && cent->currentState.weapon == WP_STUN_BATON
@@ -1440,7 +1467,7 @@ void CG_PredictPlayerState( void ) {
 	cg_pmove.pmove_float = pmove_float.integer;
 	cg_pmove.pmove_msec = pmove_msec.integer;
 
-	for ( i = 0 ; i < MAX_GENTITIES ; i++ )
+	for ( i = 0 ; i < MAX_GENTITIES_EXTENDED ; i++ )
 	{
 		//Written this way for optimal speed, even though it doesn't look pretty.
 		//(we don't want to spend the time assigning pointers as it does take
@@ -1939,7 +1966,7 @@ revertES:
 	}
 
 	//copy some stuff back into the entstates to help actually "predict" them if applicable
-	for ( i = 0 ; i < MAX_GENTITIES ; i++ )
+	for ( i = 0 ; i < MAX_GENTITIES_EXTENDED ; i++ )
 	{
 		if (cg_entities[i].currentState.eType == ET_PLAYER ||
 			cg_entities[i].currentState.eType == ET_NPC)

@@ -43,6 +43,7 @@ typedef struct msg_s {
 	int		cursize;
 	int		readcount;
 	int		bit;				// for bitwise reads and writes
+	int		entityBits;			// entity number width: 0 = GENTITYNUM_BITS, else GENTITYNUM_BITS_EXTENDED (jofents)
 } msg_t;
 
 void MSG_Init (msg_t *buf, byte *data, int length);
@@ -88,6 +89,7 @@ void MSG_ReadDeltaUsercmdKey( msg_t *msg, int key, usercmd_t *from, usercmd_t *t
 
 void MSG_WriteDeltaEntity( msg_t *msg, struct entityState_s *from, struct entityState_s *to
 						   , qboolean force );
+int  MSG_EntityBits( const msg_t *msg );	// entity number width this message uses
 void MSG_ReadDeltaEntity( msg_t *msg, entityState_t *from, entityState_t *to,
 						 int number );
 
@@ -632,6 +634,15 @@ fileHandle_t FS_SV_FOpenFileAppend( const char *filename );
 int		FS_SV_FOpenFileRead( const char *filename, fileHandle_t *fp );
 void	FS_SV_Rename( const char *from, const char *to, qboolean safe );
 long		FS_FOpenFileRead( const char *qpath, fileHandle_t *file, qboolean uniqueFILE );
+// Package identities persist across unchanged remounts of immutable archives.
+// Loose files must still be checked by content; missing paths have provider 0.
+struct fsReadFileIdentity_t {
+	uint64_t generation, container, position, size;
+	uint32_t provider, reserved; // 1: mounted package, 2: loose file
+};
+qboolean FS_GetReadFileIdentity(const char *qpath, fsReadFileIdentity_t *identity, qboolean markReferenced = qfalse);
+// Main-thread native-cache helper using the filesystem's actual write directory.
+qboolean FS_GetWritePath(const char *qpath, char *destination, size_t size);
 // if uniqueFILE is true, then a new FILE will be fopened even if the file
 // is found in an already open pak file.  If uniqueFILE is false, you must call
 // FS_FCloseFile instead of fclose, otherwise the pak FILE would be improperly closed
@@ -641,6 +652,8 @@ long		FS_FOpenFileRead( const char *qpath, fileHandle_t *file, qboolean uniqueFI
 int		FS_FileIsInPAK(const char *filename, int *pChecksum );
 // returns 1 if a file is in the PAK file, otherwise -1
 long	FS_ReadDLLInPAK(const char *filename, void **buffer);
+qboolean FS_DLLSourceGame( const char *filename, char *gameDir, int gameDirSize );
+qboolean FS_GameDirHasDLL( const char *game, const char *filename );
 const char *FS_CmdlineGame( void );
 // the +set fs_game mod a client with fs_globalcfg 1 still mounts and hosts, or ""
 void	FS_NoteGameModule( const char *filename, const char *gameDir );

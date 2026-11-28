@@ -141,7 +141,7 @@ void Con_MessageMode3_f (void) {	//target chat
 		chat_playerNum = CGVM_CrosshairPlayer();
 	}
 
-	if ( chat_playerNum < 0 || chat_playerNum >= MAX_CLIENTS ) {
+	if ( chat_playerNum < 0 || chat_playerNum >= CL_ClientSlots() ) {
 		chat_playerNum = -1;
 		return;
 	}
@@ -166,7 +166,7 @@ void Con_MessageMode4_f (void)
 	}
 
 	chat_playerNum = CGVM_LastAttacker();
-	if ( chat_playerNum < 0 || chat_playerNum >= MAX_CLIENTS ) {
+	if ( chat_playerNum < 0 || chat_playerNum >= CL_ClientSlots() ) {
 		chat_playerNum = -1;
 		return;
 	}
@@ -191,7 +191,7 @@ void Con_MessageMode5_f(void)
 	}
 
 	chat_playerNum = CGVM_LastWhisperer();
-	if (chat_playerNum < 0 || chat_playerNum >= MAX_CLIENTS) {
+	if (chat_playerNum < 0 || chat_playerNum >= CL_ClientSlots()) {
 		chat_playerNum = -1;
 		return;
 	}
@@ -992,6 +992,16 @@ static const char *Con_ChatChannels( void ) {
 	return label;
 }
 
+// Room the chat line leaves for the HUD's top right (portrait, radar, FPS, timer).
+#define CHAT_UPPER_RIGHT_CHARS	11
+
+// Fits the chat field between its prompt and the top right, keeping the cursor in view.
+static void Con_FitChatField( int skip ) {
+	chatField.widthInChars = (int)( SCREEN_WIDTH / ( BIGCHAR_WIDTH * cls.widthRatioCoef ) ) - skip - CHAT_UPPER_RIGHT_CHARS;
+	if ( chatField.cursor >= chatField.scroll + chatField.widthInChars )
+		chatField.scroll = chatField.cursor - chatField.widthInChars + 1;
+}
+
 /*
 ================
 Con_DrawNotify
@@ -1112,7 +1122,7 @@ void Con_DrawNotify (void)
 	if ( Key_GetCatcher( ) & KEYCATCH_MESSAGE )
 	{
 		if (chat_playerNum != -1) {
-			char* s = cl.gameState.stringData + cl.gameState.stringOffsets[CS_PLAYERS+chat_playerNum];		
+			char* s = cl.gameState.stringData + cl.gameState.stringOffsets[BG_PlayerConfigstring(chat_playerNum)];
 			char* player = Info_ValueForKey(s, "n");//this contains name
 			char sanitized[MAX_NAME_LENGTH];
 			char without_color[100];
@@ -1141,6 +1151,7 @@ void Con_DrawNotify (void)
 		{
 			SCR_DrawStringExt2(8 * cls.widthRatioCoef, v, BIGCHAR_WIDTH * cls.widthRatioCoef, BIGCHAR_HEIGHT, chattext, chatColour, qfalse, qfalse);
 			skip = Q_PrintStrlen(chattext) + 1;
+			Con_FitChatField( skip );
 			Field_BigDraw(&chatField, skip * BIGCHAR_WIDTH, v,
 				SCREEN_WIDTH - (skip + 1) * BIGCHAR_WIDTH, qtrue, qtrue);
 
@@ -1168,7 +1179,7 @@ void Con_DrawSolidConsole( float frac ) {
 	time_t			rawtime;
 	qboolean		AM = qtrue;
 	char			ts[24];
-	const int		padding = (int) (0.5f + (con_scale && con_scale->value > 0.0f) ? 2*con_scale->value : 2.0f);
+	const int		padding = (int) (0.5f + ((con_scale && con_scale->value > 0.0f) ? 2*con_scale->value : 2.0f));
 
 	lines = (int) (cls.glconfig.vidHeight * frac);
 	if (lines <= 0)

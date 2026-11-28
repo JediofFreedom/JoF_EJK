@@ -201,6 +201,8 @@ typedef enum {
 typedef struct cosmeticItem_s {
 	char		name[MAX_COSMETIC_LENGTH];
 	qhandle_t	handle;
+	char modelPath[MAX_QPATH], fallbackPath[MAX_QPATH];
+	qboolean attempted;
 } cosmeticItem_t;
 
 typedef struct cosmetics_s {
@@ -211,6 +213,7 @@ typedef struct cosmetics_s {
 } cosmetics_t;
 
 extern cosmetics_t localCosmetics;
+qhandle_t CG_CosmeticModel(cosmeticItem_t *item);
 
 //#define JAPRO_CINFO_UNLAGGEDPUSHPULL (1<<19)	//push pull unlagged
 
@@ -1049,7 +1052,10 @@ typedef struct loadableEmoji_s
 {
 	char		name[MAX_EMOJI_LENGTH];
 	qhandle_t	emoji;
+	char shaderPath[MAX_QPATH];
+	qboolean attempted;
 } loadableEmoji_t;
+qhandle_t CG_EmojiShader(int index);
 
 loadableEmoji_t emojis[MAX_LOADABLE_EMOJIS];
 
@@ -1076,7 +1082,10 @@ typedef struct chatBoxItem_s
 	qboolean		sjkInAll;	// the label reads ALL/SJK: said in All chat too
 	char			sjkWho[64];	// who said it, with colours
 	char			sjkId[10];	// its id in the feed
+	char			sjkGif[48];	// its GIF's GIPHY id, drawn in the last CHATBOX_GIF_ROWS of its lines; "" for none
 } chatBoxItem_t;
+
+#define CHATBOX_GIF_ROWS		3	// an SJK chat message's GIF is three rows high, as in SJK's chat box
 
 #define	MAX_CLIENT_SPEEDPOINTS		32
 typedef struct clientSpeedpoint_s
@@ -1194,7 +1203,7 @@ typedef struct cg_s {
 	qboolean	zoomed;
 	int			zoomTime;
 
-	int			damageTaken[32];
+	int			damageTaken[MAX_CLIENT_SLOTS];
 
 	qboolean	coldBreathEffects;
 	qboolean	saberRainActive;
@@ -1211,7 +1220,7 @@ typedef struct cg_s {
 	int				numScores;
 	int				selectedScore;
 	int				teamScores[2];
-	score_t			scores[MAX_CLIENTS];
+	score_t			scores[MAX_CLIENT_SLOTS];
 	qboolean		showScores;
 	qboolean		scoreBoardShowing;
 	qboolean		pressingScoreBoard;
@@ -1227,7 +1236,7 @@ typedef struct cg_s {
 	int				spectatorPaintLen; 									// current offset from start
 
 	// skull trails
-	skulltrail_t	skulltrails[MAX_CLIENTS];
+	skulltrail_t	skulltrails[MAX_CLIENT_SLOTS];
 
 	// centerprinting
 	int			centerPrintTime;
@@ -1385,10 +1394,10 @@ Ghoul2 Insert End
 	} sharedBuffer;
 
 	short				radarEntityCount;
-	short				radarEntities[MAX_CLIENTS+16];
+	short				radarEntities[MAX_CLIENT_SLOTS+16];
 
 	short				bracketedEntityCount;
-	short				bracketedEntities[MAX_CLIENTS+16];
+	short				bracketedEntities[MAX_CLIENT_SLOTS+16];
 
 	float				distanceCull;
 
@@ -2203,7 +2212,8 @@ typedef struct cg_staticmodel_s {
 // be cleared when a tournament restart is done, allowing
 // all clients to begin playing instantly
 typedef struct cgs_s {
-	gameState_t		gameState;			// gamestate from server
+	gameStateExtended_t	gameState;		// gamestate from server (CG_GetGameState)
+	qboolean		gameStateExtended;	// the engine gives the whole of it (cl_gameStateExtended)
 	glconfig_t		glconfig;			// rendering configuration
 	float			screenXScale;		// derived from glconfig
 	float			screenYScale;
@@ -2283,7 +2293,7 @@ typedef struct cgs_s {
 	int			svfps;
 	qboolean	takenscreenshot;
 	int			hookpull;
-	unsigned int ignoredVGS;
+	uint64_t ignoredVGS; // one bit per player slot
 //[JAPRO - Clientside - All - Add cinfo variables to get cinfo from server japlus and japro servers - End]
 
 	qboolean	cvarsRegistered;
@@ -2303,7 +2313,7 @@ typedef struct cgs_s {
 	qhandle_t		inlineDrawModel[MAX_MODELS];
 	vec3_t			inlineModelMidpoints[MAX_MODELS];
 
-	clientInfo_t	clientinfo[MAX_CLIENTS];
+	clientInfo_t	clientinfo[MAX_CLIENT_SLOTS];
 
 	float cursorX;
 	float cursorY;
@@ -2332,6 +2342,7 @@ typedef struct cgs_s {
 	int				numClients;
 
 	qboolean		sjkChat;	// the engine hands this cgame SJK chat (cg_main.c, SJK_SetChatSink)
+	qboolean		sjkGifs;	// and its lines' GIFs, which it draws (cl_sjkChatGifDraw, SJK_DrawGif)
 
 } cgs_t;
 
@@ -2345,15 +2356,15 @@ typedef struct siegeExtended_s
 } siegeExtended_t;
 
 //keep an entry available for each client
-extern siegeExtended_t cg_siegeExtendedData[MAX_CLIENTS];
+extern siegeExtended_t cg_siegeExtendedData[MAX_CLIENT_SLOTS];
 
 //==============================================================================
 
 extern	cgs_t			cgs;
 extern	cg_t			cg;
-extern	centity_t		cg_entities[MAX_GENTITIES];
+extern	centity_t		cg_entities[MAX_GENTITIES_EXTENDED];
 
-extern	centity_t		*cg_permanents[MAX_GENTITIES];
+extern	centity_t		*cg_permanents[MAX_GENTITIES_EXTENDED];
 extern	int				cg_numpermanents;
 
 extern	weaponInfo_t	cg_weapons[MAX_WEAPONS];
@@ -2373,6 +2384,7 @@ void CG_UpdateCvars( void );
 // cg_main.c
 //
 const char *CG_ConfigString( int index );
+void CG_GetGameState( void );
 const char *CG_Argv( int arg );
 
 void CG_StartMusic( qboolean bForceStart );
@@ -2473,7 +2485,7 @@ void CG_DrawTopBottom(float x, float y, float w, float h, float size);
 //
 // cg_draw.c, cg_newDraw.c
 //
-extern	int sortedTeamPlayers[TEAM_MAXOVERLAY];
+extern	int sortedTeamPlayers[MAX_CLIENT_SLOTS];
 extern	int	numSortedTeamPlayers;
 extern  char systemChat[256];
 

@@ -24,6 +24,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 // cg_main.c -- initialization and primary entry point for cgame
 #include "cg_local.h"
+#include "cg_runtime_profile.h"
 #include "cg_dialogue.h"
 
 #include "ui/ui_shared.h"
@@ -35,7 +36,11 @@ extern int cgSiegeRoundTime;
 
 extern int lastWhispererId;
 
-int cg_dueltypes[MAX_CLIENTS];//JAPRO - Clientside - Fullforce Duels
+int cg_dueltypes[MAX_CLIENT_SLOTS];//JAPRO - Clientside - Fullforce Duels
+
+// Player slots this server shows us: 32, or up to 64 on a server with more than
+// 32 player slots (jof64 in the serverinfo). Set by CG_ParseServerinfo.
+int cg_clientSlots = MAX_CLIENTS;
 /*
 Ghoul2 Insert Start
 */
@@ -161,7 +166,7 @@ static void C_G2Mark( void ) {
 	VectorMA( td->start, 64.0f, td->dir, end );
 	CG_G2Trace( &tr, td->start, NULL, NULL, end, ENTITYNUM_NONE, MASK_PLAYERSOLID );
 
-	if ( tr.entityNum < ENTITYNUM_WORLD && cg_entities[tr.entityNum].ghoul2 ) {
+	if ( BG_REAL_ENTITYNUM( tr.entityNum ) && cg_entities[tr.entityNum].ghoul2 ) {
 		// hit someone with a ghoul2 instance, let's project the decal on them then.
 		centity_t *cent = &cg_entities[tr.entityNum];
 
@@ -377,9 +382,9 @@ Ghoul2 Insert End
 */
 cg_t				cg;
 cgs_t				cgs;
-centity_t			cg_entities[MAX_GENTITIES];
+centity_t			cg_entities[MAX_GENTITIES_EXTENDED];
 
-centity_t			*cg_permanents[MAX_GENTITIES]; //rwwRMG - added
+centity_t			*cg_permanents[MAX_GENTITIES_EXTENDED]; //rwwRMG - added
 int					cg_numpermanents = 0;
 
 weaponInfo_t		cg_weapons[MAX_WEAPONS];
@@ -391,7 +396,7 @@ int CG_CrosshairPlayer( void ) {
 	if ( cg.time > (cg.crosshairClientTime + 1000) )
 		return -1;
 
-	if ( cg.crosshairClientNum >= MAX_CLIENTS )
+	if ( cg.crosshairClientNum >= CLIENT_SLOTS )
 		return -1;
 
 	return cg.crosshairClientNum;
@@ -1982,7 +1987,7 @@ void CG_BuildSpectatorString(void) {
 	// Count up the number of players per team and per class
 	CG_SiegeCountCvars();
 
-	for (i = 0; i < MAX_CLIENTS; i++) {
+	for (i = 0; i < CLIENT_SLOTS; i++) {
 		if (cgs.clientinfo[i].infoValid && cgs.clientinfo[i].team == TEAM_SPECTATOR ) {
 			Q_strcat(cg.spectatorList, sizeof(cg.spectatorList), va("%s     ", cgs.clientinfo[i].name));
 		}
@@ -2006,14 +2011,14 @@ static void CG_RegisterClients( void ) {
 	CG_LoadingClient(cg.clientNum);
 	CG_NewClientInfo(cg.clientNum, qfalse);
 
-	for (i=0 ; i<MAX_CLIENTS ; i++) {
+	for (i=0 ; i<CLIENT_SLOTS ; i++) {
 		const char		*clientInfo;
 
 		if (cg.clientNum == i) {
 			continue;
 		}
 
-		clientInfo = CG_ConfigString( CS_PLAYERS+i );
+		clientInfo = CG_ConfigString( BG_PlayerConfigstring( i ) );
 		if ( !clientInfo[0]) {
 			continue;
 		}
@@ -2035,6 +2040,27 @@ const char *CG_ConfigString( int index ) {
 		trap->Error( ERR_DROP, "CG_ConfigString: bad index: %i", index );
 	}
 	return cgs.gameState.stringData + cgs.gameState.stringOffsets[ index ];
+}
+
+/*
+=================
+CG_GetGameState
+
+The whole gamestate from an engine that has GetGameStateExtended, else the stock
+16000-character one.
+=================
+*/
+void CG_GetGameState( void ) {
+	static gameState_t stock;
+
+	if ( cgs.gameStateExtended ) {
+		trap->GetGameStateExtended( &cgs.gameState );
+		return;
+	}
+	trap->GetGameState( &stock );
+	memcpy( cgs.gameState.stringOffsets, stock.stringOffsets, sizeof( stock.stringOffsets ) );
+	memcpy( cgs.gameState.stringData, stock.stringData, sizeof( stock.stringData ) );
+	cgs.gameState.dataCount = stock.dataCount;
 }
 
 //==================================================================
@@ -2451,7 +2477,7 @@ static const char *CG_FeederItemText(float feederID, int index, int column,
 				}
 		  break;
 			case 2:
-				if ( cg.snap->ps.stats[ STAT_CLIENTS_READY ] & ( 1 << sp->client ) ) {
+				if ( sp->client < MAX_CLIENTS && cg.snap->ps.stats[ STAT_CLIENTS_READY ] & ( 1 << sp->client ) ) { // one bit for each of players 0-31 only
 					return "Ready";
 				}
 				if (team == -1) {
@@ -2795,7 +2821,7 @@ void CG_TransitionPermanent(void)
 	int			i;
 
 	cg_numpermanents = 0;
-	for(i=0;i<MAX_GENTITIES;i++,cent++)
+	for(i=0;i<MAX_GENTITIES_EXTENDED;i++,cent++)
 	{
 		if (trap->GetDefaultState(i, &cent->currentState))
 		{
@@ -2813,7 +2839,7 @@ void CG_TransitionPermanent(void)
 Ghoul2 Insert End
 */
 
-extern playerState_t *cgSendPS[MAX_GENTITIES]; //is not MAX_CLIENTS because NPCs exceed MAX_CLIENTS
+extern playerState_t *cgSendPS[MAX_GENTITIES_EXTENDED]; //is not MAX_CLIENTS because NPCs exceed MAX_CLIENTS
 void CG_PmoveClientPointerUpdate();
 
 void WP_SaberLoadParms( void );
@@ -2928,7 +2954,7 @@ cosmetics_t localCosmetics;
 =================
 CG_LoadCosmetics
 
-Scans a cosmetics folder for .md3 files and registers each one as a wearable item.
+Scans a cosmetics folder for .md3 files; models are registered when used.
 There is no list to maintain: dropping a model in the folder is all it takes to add a
 hat, and any pk3 a player has can extend the set. Names longer than MAX_COSMETIC_LENGTH
 can't survive the trip through the saber colour userinfo key, and names starting with a
@@ -2985,7 +3011,10 @@ static void CG_LoadCosmetics(const char *path, size_t pathLen, int *totalCosmeti
 		}
 
 		Q_strncpyz(cosmeticsPtr[j].name, cosmetic, sizeof(cosmeticsPtr[j].name));
-		cosmeticsPtr[j].handle = trap->R_RegisterModel(va("%s%s.md3", path, cosmetic));
+		cosmeticsPtr[j].handle = 0;
+		cosmeticsPtr[j].attempted = qfalse;
+		Com_sprintf(cosmeticsPtr[j].modelPath, sizeof(cosmeticsPtr[j].modelPath), "%s%s.md3", path, cosmetic);
+		cosmeticsPtr[j].fallbackPath[0] = '\0';
 		j++;
 	}
 
@@ -3005,6 +3034,17 @@ static void CG_LoadCosmetics(const char *path, size_t pathLen, int *totalCosmeti
 
 	*storePtr = cosmeticsPtr;
 	*totalCosmetics = j;
+}
+
+qhandle_t CG_CosmeticModel(cosmeticItem_t *item) {
+	if (!item) return 0;
+	if (!item->attempted) {
+		item->attempted = qtrue;
+		item->handle = trap->R_RegisterModel(item->modelPath);
+		if (!item->handle && item->fallbackPath[0])
+			item->handle = trap->R_RegisterModel(item->fallbackPath);
+	}
+	return item->handle;
 }
 
 void CG_LoadAllCosmetics(void)
@@ -3028,8 +3068,10 @@ void CG_LoadAllCosmetics(void)
 				for ( j = 0; j < localCosmetics.totalHats; j++ ) if ( !Q_stricmp( items[j].name, knownHats[i] ) ) { found = qtrue; break; }
 				if ( found ) continue;
 				Q_strncpyz( items[localCosmetics.totalHats].name, knownHats[i], sizeof( items[localCosmetics.totalHats].name ) );
-				items[localCosmetics.totalHats].handle = trap->R_RegisterModel( va( "%s%s.md3", COSMETIC_HATS_PATH, knownHats[i] ) );
-				if ( !items[localCosmetics.totalHats].handle ) items[localCosmetics.totalHats].handle = trap->R_RegisterModel( va( "%s%s.md3", COSMETIC_HATS_LEGACY_PATH, knownHats[i] ) );
+				items[localCosmetics.totalHats].handle = 0;
+				items[localCosmetics.totalHats].attempted = qfalse;
+				Com_sprintf(items[localCosmetics.totalHats].modelPath, MAX_QPATH, "%s%s.md3", COSMETIC_HATS_PATH, knownHats[i]);
+				Com_sprintf(items[localCosmetics.totalHats].fallbackPath, MAX_QPATH, "%s%s.md3", COSMETIC_HATS_LEGACY_PATH, knownHats[i]);
 				localCosmetics.totalHats++;
 			}
 		}
@@ -3041,8 +3083,10 @@ void CG_LoadAllCosmetics(void)
 				for ( j = 0; j < localCosmetics.totalCapes; j++ ) if ( !Q_stricmp( items[j].name, knownCapes[i] ) ) { found = qtrue; break; }
 				if ( found ) continue;
 				Q_strncpyz( items[localCosmetics.totalCapes].name, knownCapes[i], sizeof( items[localCosmetics.totalCapes].name ) );
-				items[localCosmetics.totalCapes].handle = trap->R_RegisterModel( va( "%s%s.md3", COSMETIC_CAPES_PATH, knownCapes[i] ) );
-				if ( !items[localCosmetics.totalCapes].handle ) items[localCosmetics.totalCapes].handle = trap->R_RegisterModel( va( "%s%s.md3", COSMETIC_CAPES_LEGACY_PATH, knownCapes[i] ) );
+				items[localCosmetics.totalCapes].handle = 0;
+				items[localCosmetics.totalCapes].attempted = qfalse;
+				Com_sprintf(items[localCosmetics.totalCapes].modelPath, MAX_QPATH, "%s%s.md3", COSMETIC_CAPES_PATH, knownCapes[i]);
+				Com_sprintf(items[localCosmetics.totalCapes].fallbackPath, MAX_QPATH, "%s%s.md3", COSMETIC_CAPES_LEGACY_PATH, knownCapes[i]);
 				localCosmetics.totalCapes++;
 			}
 		}
@@ -3060,7 +3104,7 @@ void CG_FreeCosmetics(void)
 =================
 CG_LoadEmojis
 
-Method that registers all the avaialable emojis
+Build the emoji catalogue; shaders are registered when used.
 =================
 */
 static void CG_LoadEmojis(void) {
@@ -3071,11 +3115,8 @@ static void CG_LoadEmojis(void) {
 	//get a list of all the available png files in the emoji folder
 	fileCnt = trap->FS_GetFileList("gfx/emoji", ".png", emojiExtensionListBuf, sizeof(emojiExtensionListBuf));
 
-	if (!fileCnt < 1 && cg_chatBoxEmojis.integer) {
-		trap->Cvar_Set("cg_chatBoxEmojis", "0");
-		trap->Cvar_Update(&cg_chatBoxEmojis);
-		return;
-	}
+	memset(emojis, 0, sizeof(emojis));
+	if (fileCnt < 1) return;
 
 	holdChar = emojiExtensionListBuf;
 	for (i = 0; i < fileCnt; i++, holdChar += emojiExtFNLen + 1) {
@@ -3119,7 +3160,7 @@ static void CG_LoadEmojis(void) {
 
 		//Add emoji name to the list
 		Com_sprintf(emojis[inserted].name, sizeof(emojis[inserted].name), "%s", emoji); //get rid of the the escape chars here and just have it set by the filename for more flexibility
-		emojis[inserted].emoji = trap->R_RegisterShaderNoMip(va("gfx/emoji/%s", holdChar));
+		Com_sprintf(emojis[inserted].shaderPath, sizeof(emojis[inserted].shaderPath), "gfx/emoji/%s", holdChar);
 
 		inserted++;
 	}
@@ -3133,12 +3174,36 @@ Called after every level change or subsystem restart
 Will perform callbacks to make the loading info screen update.
 =================
 */
+qhandle_t CG_EmojiShader(int index) {
+	if (index < 0 || index >= MAX_LOADABLE_EMOJIS || !emojis[index].name[0]) return 0;
+	if (!emojis[index].attempted) {
+		emojis[index].attempted = qtrue;
+		emojis[index].emoji = trap->R_RegisterShaderNoMip(emojis[index].shaderPath);
+	}
+	return emojis[index].emoji;
+}
+
+static qboolean cgLoadProfileEnabled;
+static int CG_LoadProfileStage(const char *stage, int started) {
+	if (cgLoadProfileEnabled) {
+		int now = trap->Milliseconds();
+		trap->Print("LOADPROFILE %s: %d ms\n", stage, now - started);
+		return now;
+	}
+	return started;
+}
+
 void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum )
 {
 	static gitem_t *item;
 	char buf[64];
 	const char	*s;
 	int i = 0;
+	int loadStage = trap->Milliseconds();
+	char loadTimingValue[16];
+	trap->Cvar_VariableStringBuffer("cl_loadTimings", loadTimingValue, sizeof(loadTimingValue));
+	cgLoadProfileEnabled = atoi(loadTimingValue) ? qtrue : qfalse;
+	CG_RuntimeProfileInit(trap->Print);
 
 	BG_InitAnimsets(); //clear it out
 
@@ -3146,6 +3211,7 @@ void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum )
 
 	//Load external vehicle data
 	BG_VehicleLoadParms();
+	loadStage = CG_LoadProfileStage("vehicle definitions", loadStage);
 
 	// clear everything
 /*
@@ -3161,6 +3227,7 @@ Ghoul2 Insert Start
 
 	//create the global jetpack instance
 	CG_InitJetpackGhoul2();
+	loadStage = CG_LoadProfileStage("cgame state and jetpack", loadStage);
 
 	CG_PmoveClientPointerUpdate();
 
@@ -3170,12 +3237,15 @@ Ghoul2 Insert End
 
 	//Load emojis
 	CG_LoadEmojis();
+	loadStage = CG_LoadProfileStage("emoji catalogue", loadStage);
 
 	//Scan the cosmetics folders for wearable hats and capes
 	CG_LoadAllCosmetics();
+	loadStage = CG_LoadProfileStage("cosmetic catalogue", loadStage);
 
 	//Load sabers.cfg data
 	WP_SaberLoadParms();
+	loadStage = CG_LoadProfileStage("saber definitions", loadStage);
 
 	// this is kinda dumb as well, but I need to pre-load some fonts in order to have the text available
 	//	to say I'm loading the assets.... which includes loading the fonts. So I'll set these up as reasonable
@@ -3334,7 +3404,12 @@ Ghoul2 Insert End
 	UI_Set2DRatio();
 
 	// get the gamestate from the client system
-	trap->GetGameState( &cgs.gameState );
+	{
+		char extended[8];
+		trap->Cvar_VariableStringBuffer( "cl_gameStateExtended", extended, sizeof( extended ) );
+		cgs.gameStateExtended = (qboolean)( atoi( extended ) && trap->GetGameStateExtended );
+	}
+	CG_GetGameState();
 
 	CG_TransitionPermanent(); //rwwRMG - added
 
@@ -3369,23 +3444,31 @@ Ghoul2 Insert End
 	CG_ParseServerinfo();
 
 	// load the new map
+	loadStage = CG_LoadProfileStage("cgame setup", loadStage);
 	trap->CM_LoadMap( cgs.mapname, qfalse );
+	loadStage = CG_LoadProfileStage("collision map", loadStage);
 
 	String_Init();
 
 	//make sure saber data is loaded before this! (so we can precache the appropriate hilts)
 	CG_InitSiegeMode();
+	loadStage = CG_LoadProfileStage("strings and siege data", loadStage);
 
 	cg.coldBreathEffects = qfalse;
 	CG_RegisterSounds();
+	loadStage = CG_LoadProfileStage("sounds", loadStage);
 
 	CG_RegisterGraphics();
+	loadStage = CG_LoadProfileStage("graphics", loadStage);
 
 	CG_RegisterClients();		// if low on memory, some clients will be deferred
+	loadStage = CG_LoadProfileStage("player models", loadStage);
 
 	CG_AssetCache();
+	loadStage = CG_LoadProfileStage("cgame extra assets", loadStage);
 
 	CG_LoadHudMenu();      // load new hud stuff
+	loadStage = CG_LoadProfileStage("HUD", loadStage);
 
 	cg.loading = qfalse;	// future players will be deferred
 
@@ -3430,6 +3513,9 @@ Ghoul2 Insert End
 			cgs.media.ejkClientIcon = trap->R_RegisterShaderNoMip("gfx/sjk/ejk");
 			trap->SJK_SetChatSink(CG_SJKChatLine);
 			cgs.sjkChat = qtrue;
+			// The lines' GIFs, with an engine that has them (cl_sjkChatGifDraw).
+			trap->Cvar_VariableStringBuffer("cl_sjkChatGifDraw", sink, sizeof(sink));
+			cgs.sjkGifs = (qboolean)(atoi(sink) && trap->SJK_DrawGif);
 		}
 	}
 
@@ -3446,6 +3532,7 @@ Ghoul2 Insert End
 		}
 	}
 #endif
+	CG_RuntimeProfileReady();
 }
 
 //makes sure returned string is in localized format
@@ -3470,7 +3557,7 @@ void CG_DestroyAllGhoul2(void)
 	int j;
 
 //	Com_Printf("... CGameside GHOUL2 Cleanup\n");
-	while (i < MAX_GENTITIES)
+	while (i < MAX_GENTITIES_EXTENDED)
 	{ //free all dynamically allocated npc client info structs and ghoul2 instances
 		CG_KillCEntityG2(i);
 		i++;
@@ -3508,6 +3595,7 @@ Called before every level change or subsystem restart
 */
 void CG_Shutdown( void )
 {
+	CG_RuntimeProfileShutdown();
 	trap->Cvar_Set("cl_destructionSelected", "0");
 	// Userinfo is handled by the engine even when game commands are flood
 	// filtered. Do not leave readiness behind for a subsequently loaded mod.
@@ -3859,6 +3947,32 @@ static void CG_FX_CameraShake( void ) {
 	TCGCameraShake *data = &cg.sharedBuffer.cameraShake;
 	if (cg_screenShake.integer)
 		CG_DoCameraShake( data->mOrigin, data->mIntensity, data->mRadius, data->mTime );
+}
+
+/*
+============
+JoF_ClientSlots
+
+Exported so the engine can tell, before it starts this cgame, that it has tables
+for every player slot of a server with more than 32 (jof64). Returns how many.
+============
+*/
+Q_EXPORT int QDECL JoF_ClientSlots( void );
+Q_EXPORT int QDECL JoF_ClientSlots( void ) {
+	return MAX_CLIENT_SLOTS;
+}
+
+/*
+============
+JoF_ExtendedEntities
+
+Exported so the engine can tell, before it starts this cgame, that its per-entity
+tables take the entity numbers up to 2046 of a jofents connection. Returns their size.
+============
+*/
+Q_EXPORT int QDECL JoF_ExtendedEntities( void );
+Q_EXPORT int QDECL JoF_ExtendedEntities( void ) {
+	return MAX_GENTITIES_EXTENDED;
 }
 
 /*

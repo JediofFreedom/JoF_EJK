@@ -127,9 +127,9 @@ void CL_ParsePacketEntities( msg_t *msg, clSnapshot_t *oldframe, clSnapshot_t *n
 
 	while ( 1 ) {
 		// read the entity index number
-		newnum = MSG_ReadBits( msg, GENTITYNUM_BITS );
+		newnum = MSG_ReadBits( msg, MSG_EntityBits( msg ) );
 
-		if ( newnum == (MAX_GENTITIES-1) ) {
+		if ( newnum == ( 1 << MSG_EntityBits( msg ) ) - 1 ) {	// 1023, or 2047 with jofents
 			break;
 		}
 
@@ -335,6 +335,8 @@ void CL_ParseSnapshot( msg_t *msg ) {
 
 	// copy to the current good spot
 	cl.snap = newSnap;
+	if (cls.state == CA_PRIMED && !(cl.snap.snapFlags & SNAPFLAG_NOT_ACTIVE))
+		CL_LoadProfileEvent(CL_LOAD_SNAPSHOT);
 	cl.snap.ping = 999;
 	// calculate ping time
 	for ( i = 0 ; i < PACKET_BACKUP ; i++ ) {
@@ -529,6 +531,55 @@ qboolean CL_SJK_ServerSession( char *serverId, int serverIdSize, char *mapname, 
 	return (qboolean)( serverId[0] && mapname[0] );
 }
 
+// Where the player is, for SJK's slot claims (cl_sjk.cpp, SJK_FollowPlace), as SJK's
+// client decides it (its docs/identity.md, "What happens"):
+// - SJK_PLACE_NONE out of a game server of someone else's: the menus, a demo, a listen
+//   server or a local game, or an address that is not IPv4;
+// - SJK_PLACE_LOADING connected to one but not in its match yet (a map change), with
+//   *server set, so the claim on that server holds while the new map loads;
+// - SJK_PLACE_HERE in the match: the server's address as the hub takes it (a literal
+//   ip:port), the player's slot and the name the game shows in that slot (its
+//   configstring's n, colours kept).
+sjkPlaceKind_t CL_SJK_Place( char *server, int serverSize, int *slot, char *name, int nameSize ) {
+	if ( cls.state < CA_CONNECTED || clc.demoplaying || ( com_sv_running && com_sv_running->integer )
+			|| clc.serverAddress.type != NA_IP )
+		return SJK_PLACE_NONE;
+	Q_strncpyz( server, NET_AdrToString( clc.serverAddress ), serverSize );
+	if ( cls.state != CA_ACTIVE || clc.clientNum < 0 || clc.clientNum >= CL_ClientSlots() )
+		return SJK_PLACE_LOADING;
+	const char *info = cl.gameState.stringData + cl.gameState.stringOffsets[ BG_PlayerConfigstring( clc.clientNum ) ];
+	Q_strncpyz( name, Info_ValueForKey( info, "n" ), nameSize );
+	if ( !name[0] )
+		return SJK_PLACE_LOADING;
+	*slot = clc.clientNum;
+	return SJK_PLACE_HERE;
+}
+
+/*
+==================
+CL_SetEntityBits
+
+jofents: a server sends entity numbers in 11 bits only to a connection that asked for them,
+and says so with jofents\2048 in that connection's serverinfo, which comes before the
+baselines. That key is what the server actually does on this connection, so it alone
+decides, live and in demos: going by what we asked for would misread every message
+whenever the two disagree.
+==================
+*/
+static void CL_SetEntityBits( msg_t *msg, const char *serverinfo ) {
+	const qboolean extended = (qboolean)!strcmp( Info_ValueForKey( serverinfo, "jofents" ), JOFENTS_VALUE );
+
+	clc.entityBits = extended ? GENTITYNUM_BITS_EXTENDED : 0;
+	msg->entityBits = clc.entityBits;
+
+	if ( !clc.demoplaying && extended != clc.askedJofents ) {
+		Com_Printf( S_COLOR_YELLOW "jofents: we %s entity numbers above 1023, and the server %s them\n",
+			clc.askedJofents ? "asked for" : "did not ask for", extended ? "sends" : "does not send" );
+	} else if ( extended ) {
+		Com_DPrintf( "jofents: entity numbers above 1023 are on (11 bits)\n" );
+	}
+}
+
 /*
 ==================
 CL_ParseGamestate
@@ -541,6 +592,8 @@ void CL_ParseGamestate( msg_t *msg ) {
 	entityState_t	nullstate;
 	int				cmd;
 	char			*s;
+	const int gamestateStarted = Sys_Milliseconds();
+	CL_LoadProfileEvent(CL_LOAD_GAMESTATE);
 
 	Con_Close();
 
@@ -551,6 +604,10 @@ void CL_ParseGamestate( msg_t *msg ) {
 
 	// a gamestate always marks a server command sequence
 	clc.serverCommandSequence = MSG_ReadLong( msg );
+
+	// classic entity numbers unless this gamestate's serverinfo says otherwise
+	clc.entityBits = 0;
+	msg->entityBits = 0;
 
 	// parse all the configstrings and baselines
 	cl.gameState.dataCount = 1;	// leave a 0 at the beginning for uninitialized configstrings
@@ -609,8 +666,13 @@ void CL_ParseGamestate( msg_t *msg ) {
 
 			len = strlen( s );
 
-			if ( len + 1 + cl.gameState.dataCount > MAX_GAMESTATE_CHARS ) {
+			if ( len + 1 + cl.gameState.dataCount > MAX_GAMESTATE_CHARS_EXTENDED ) {
 				Com_Error( ERR_DROP, "MAX_GAMESTATE_CHARS exceeded" );
+			}
+
+			if ( i == CS_SERVERINFO ) {
+				// the server writes the configstrings before the baselines
+				CL_SetEntityBits( msg, s );
 			}
 
 			// append it to the gameState string buffer
@@ -618,8 +680,8 @@ void CL_ParseGamestate( msg_t *msg ) {
 			Com_Memcpy( cl.gameState.stringData + cl.gameState.dataCount, s, len + 1 );
 			cl.gameState.dataCount += len + 1;
 		} else if ( cmd == svc_baseline ) {
-			newnum = MSG_ReadBits( msg, GENTITYNUM_BITS );
-			if ( newnum < 0 || newnum >= MAX_GENTITIES ) {
+			newnum = MSG_ReadBits( msg, MSG_EntityBits( msg ) );
+			if ( newnum < 0 || newnum >= ( 1 << MSG_EntityBits( msg ) ) ) {
 				Com_Error( ERR_DROP, "Baseline number out of range: %i", newnum );
 			}
 			Com_Memset (&nullstate, 0, sizeof(nullstate));
@@ -640,9 +702,15 @@ void CL_ParseGamestate( msg_t *msg ) {
 
 	// parse serverId and other cvars
 	CL_SystemInfoChanged();
+	CL_LoadProfileStage("gamestate parsing and systeminfo", gamestateStarted);
 
 	// reinitialize the filesystem if the game directory has changed
-	if( FS_ConditionalRestart( clc.checksumFeed ) ) {
+	const int filesystemStarted = Sys_Milliseconds();
+	const qboolean filesystemRestarted = FS_ConditionalRestart(clc.checksumFeed);
+	if (Cvar_VariableIntegerValue("cl_loadTimings"))
+		Com_Printf("LOADPROFILE gamestate filesystem restart: %d ms (%s)\n",
+			Sys_Milliseconds() - filesystemStarted, filesystemRestarted ? "restarted" : "unchanged");
+	if (filesystemRestarted) {
 		// don't set to true because we yet have to start downloading
 		// enabling this can cause double loading of a map when connecting to
 		// a server which has a different game directory set
@@ -850,6 +918,7 @@ void CL_ParseServerMessage( msg_t *msg ) {
 	}
 
 	MSG_Bitstream(msg);
+	msg->entityBits = clc.entityBits;
 
 	// get the reliable sequence acknowledge number
 	int oldReliableAcknowledge = clc.reliableAcknowledge;

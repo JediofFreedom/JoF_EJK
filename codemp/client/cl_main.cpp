@@ -46,6 +46,46 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 cvar_t *cl_name;
 
 cvar_t	*cl_renderer;
+static int clLoadProfileStarted;
+static qboolean clLoadProfilePending;
+static unsigned int clLoadProfileEvents;
+static const char *clLoadProfileLabel = "map-handoff-to-first-frame";
+
+void CL_LoadProfileStage(const char *stage, int started) {
+	if (Cvar_VariableIntegerValue("cl_loadTimings"))
+		Com_Printf("LOADPROFILE %s: %d ms\n", stage, Sys_Milliseconds() - started);
+}
+
+void CL_LoadProfileEvent(clLoadProfileEvent_t event) {
+	static const char *const stages[] = {
+		"load elapsed to setup complete", "load elapsed to challenge request",
+		"load elapsed to challenge accepted", "load elapsed to connect request",
+		"load elapsed to connect accepted", "load elapsed to first server packet",
+		"load elapsed to gamestate received", "load elapsed to cgame ready (CA_PRIMED)",
+		"load elapsed to first active snapshot", "load elapsed to CA_ACTIVE"
+	};
+	if (event == CL_LOAD_GAMESTATE && !clLoadProfilePending && Cvar_VariableIntegerValue("cl_loadTimings")) {
+		clLoadProfileStarted = Sys_Milliseconds();
+		clLoadProfilePending = qtrue;
+		clLoadProfileEvents = 0;
+		clLoadProfileLabel = "map-handoff-to-first-frame";
+	}
+	// A map handoff starts at gamestate receipt. Later packets are not its first.
+	if (event == CL_LOAD_SERVER_PACKET && (clLoadProfileEvents & (1u << CL_LOAD_GAMESTATE)))
+		return;
+	const unsigned int bit = 1u << event;
+	if (clLoadProfilePending && !(clLoadProfileEvents & bit)) {
+		clLoadProfileEvents |= bit;
+		CL_LoadProfileStage(stages[event], clLoadProfileStarted);
+	}
+}
+
+void CL_LoadProfilePresented(void) {
+	if (clLoadProfilePending && cls.state == CA_ACTIVE) {
+		clLoadProfilePending = qfalse;
+		CL_LoadProfileStage(clLoadProfileLabel, clLoadProfileStarted);
+	}
+}
 
 cvar_t	*cl_nodelta;
 cvar_t	*cl_debugMove;
@@ -176,6 +216,7 @@ char cl_reconnectArgs[MAX_OSPATH] = {0};
 // Structure containing functions exported from refresh DLL
 refexport_t	*re = NULL;
 static void	*rendererLib = NULL;
+drawChatGif_t cl_drawChatGif;
 static char	activeRendererName[MAX_QPATH] = { 0 };
 
 ping_t	cl_pinglist[MAX_PINGREQUESTS];
@@ -440,6 +481,7 @@ void CL_Record_f( void ) {
 	// write out the gamestate message
 	MSG_Init (&buf, bufData, sizeof(bufData));
 	MSG_Bitstream(&buf);
+	buf.entityBits = clc.entityBits;	// jofents: the baselines and later snapshots in this demo
 
 	// NOTE, MRE: all server->client messages now acknowledge
 	MSG_WriteLong( &buf, clc.reliableSequence );
@@ -453,6 +495,18 @@ void CL_Record_f( void ) {
 			continue;
 		}
 		s = cl.gameState.stringData + cl.gameState.stringOffsets[i];
+		if ( i == CS_SERVERINFO ) {
+			// playback reads the entity number width from this key, so make it match the
+			// connection, whatever later serverinfo updates said
+			static char serverinfo[BIG_INFO_STRING];
+			Q_strncpyz( serverinfo, s, sizeof( serverinfo ) );
+			if ( clc.entityBits ) {
+				Info_SetValueForKey_Big( serverinfo, "jofents", JOFENTS_VALUE );
+			} else {
+				Info_RemoveKey_Big( serverinfo, "jofents" );
+			}
+			s = serverinfo;
+		}
 		MSG_WriteByte (&buf, svc_configstring);
 		MSG_WriteShort (&buf, i);
 		MSG_WriteBigString (&buf, s);
@@ -460,7 +514,7 @@ void CL_Record_f( void ) {
 
 	// baselines
 	Com_Memset (&nullstate, 0, sizeof(nullstate));
-	for ( i = 0; i < MAX_GENTITIES ; i++ ) {
+	for ( i = 0; i < MAX_GENTITIES_EXTENDED ; i++ ) {	// only jofents fills those above 1023
 		ent = &cl.entityBaselines[i];
 		if ( !ent->number ) {
 			continue;
@@ -519,16 +573,14 @@ void CL_DemoCompleted( void ) {
 		}
 	}
 
-/*	CL_Disconnect( qtrue );
-	CL_NextDemo();
-	*/
-
-	//rww - The above code seems to just stick you in a no-menu state and you can't do anything there.
-	//I'm not sure why it ever worked in TA, but whatever. This code will bring us back to the main menu
-	//after a demo is finished playing instead.
-	CL_Disconnect_f();
+	// A completed demo is a normal disconnect. The console command raises
+	// ERR_DISCONNECT, which would skip menu restoration and nextdemo below.
+	Cvar_Set( "ui_singlePlayerActive", "0" );
+	CL_Disconnect( qtrue );
 	S_StopAllSounds();
-	UIVM_SetActiveMenu( UIMENU_MAIN );
+	if ( cls.uiStarted ) {
+		UIVM_SetActiveMenu( UIMENU_MAIN );
+	}
 
 	CL_NextDemo();
 }
@@ -843,9 +895,12 @@ Also called by Com_Error
 =================
 */
 void CL_FlushMemory( void ) {
+	int loadStage = Sys_Milliseconds();
 
 	// shutdown all the client stuff
 	CL_ShutdownAll( qfalse );
+	CL_LoadProfileStage("client shutdown", loadStage);
+	loadStage = Sys_Milliseconds();
 
 	// if not running a server clear the whole hunk
 	if ( !com_sv_running->integer ) {
@@ -859,6 +914,7 @@ void CL_FlushMemory( void ) {
 		Hunk_ClearToMark();
 	}
 
+	CL_LoadProfileStage("client memory clear", loadStage);
 	CL_StartHunkUsers();
 }
 
@@ -968,6 +1024,8 @@ This is also called on Com_Error and Com_Quit, so it shouldn't cause any errors
 =====================
 */
 void CL_Disconnect( qboolean showMainMenu ) {
+	clLoadProfilePending = qfalse;
+
 	if ( !com_cl_running || !com_cl_running->integer ) {
 		return;
 	}
@@ -1114,7 +1172,9 @@ void CL_RequestMotd( void ) {
 		return;
 	}
 
+	const int resolutionStarted = Sys_Milliseconds();
 	i = NET_StringToAdr( motdaddress, &to );
+	CL_LoadProfileStage("MOTD address resolution", resolutionStarted);
 
 	if ( !i )
 	{
@@ -1222,6 +1282,7 @@ void CL_Connect_f( void ) {
 		Com_Printf( "usage: connect [server]\n");
 		return;
 	}
+	const int connectStarted = Sys_Milliseconds();
 
 	// save arguments for reconnect
 	Q_strncpyz( cl_reconnectArgs, Cmd_Args(), sizeof( cl_reconnectArgs ) );
@@ -1229,7 +1290,9 @@ void CL_Connect_f( void ) {
 	Cvar_Set("ui_singlePlayerActive", "0");
 
 	// fire a message off to the motd server
+	const int motdStarted = Sys_Milliseconds();
 	CL_RequestMotd();
+	CL_LoadProfileStage("MOTD request", motdStarted);
 
 	// clear any previous "server full" type messages
 	clc.serverMessage[0] = 0;
@@ -1250,7 +1313,10 @@ void CL_Connect_f( void ) {
 
 	Q_strncpyz( cls.servername, server, sizeof(cls.servername) );
 
-	if (!NET_StringToAdr( cls.servername, &clc.serverAddress) ) {
+	const int resolutionStarted = Sys_Milliseconds();
+	const qboolean addressResolved = NET_StringToAdr( cls.servername, &clc.serverAddress );
+	CL_LoadProfileStage("server address resolution", resolutionStarted);
+	if (!addressResolved) {
 		Com_Printf ("Bad server address\n");
 		cls.state = CA_DISCONNECTED;
 		return;
@@ -1291,6 +1357,11 @@ void CL_Connect_f( void ) {
 	// server connection string
 	Cvar_Set( "cl_currentServerAddress", server );
 	Cvar_Set( "cl_currentServerIP", serverString );
+	clLoadProfileStarted = connectStarted;
+	clLoadProfilePending = Cvar_VariableIntegerValue("cl_loadTimings") ? qtrue : qfalse;
+	clLoadProfileEvents = 0;
+	clLoadProfileLabel = "connect-to-first-frame";
+	CL_LoadProfileEvent(CL_LOAD_CONNECT_SETUP);
 }
 
 #define MAX_RCON_MESSAGE 1024
@@ -1435,7 +1506,8 @@ void CL_Vid_Restart_f( void ) {
 	// A different renderer cannot inherit the old renderer's window/context.
 	// Treat that transition as a full renderer shutdown; this is particularly
 	// important for Vulkan, whose device and instance otherwise survive the DLL
-	// unload.  Same-renderer restarts retain the established lightweight path.
+	// unload. CL_ShutdownRef also destroys Vulkan resources on same-renderer
+	// restarts because the renderer DLL's device handles do not survive unload.
 	CL_ShutdownRef( rendererChanged ? qfalse : qtrue );
 	// client is no longer pure untill new checksums are sent
 	CL_ResetPureClientAtServer();
@@ -1707,6 +1779,8 @@ void CL_DownloadsComplete( void ) {
 		CL_InitCGame();
 	}
 
+	CL_LoadProfileEvent(CL_LOAD_CGAME_READY);
+
 	// set pure checksums
 	CL_SendPureChecksums();
 
@@ -1913,6 +1987,65 @@ void CL_InitDownloads(void) {
 
 /*
 =================
+Extended player slots (jof64) and entity numbers (jofents)
+
+A server with more than 32 player slots shows them only to a client that asks with
+jof64=1 in its connect packet, and the client has to keep that view until it connects
+again. Entity numbers above 1023 work the same way with jofents=2048. Only our own
+cgame has tables that big. A mod's cgame, or an older one, would overrun its tables,
+so we ask only when our cgame will be the one to run, and CL_InitCGame checks the
+cgame it did load before starting it.
+=================
+*/
+static qboolean	cl_jof64Refused;		// a cgame without the extensions ran on this server
+static netadr_t	cl_jof64RefusedAddress;
+static qboolean	cl_jof64Rejoin;			// CL_Frame: reconnect once disconnected
+
+#define CL_CGAME_DLL	"cgame" ARCH_STRING DLL_EXT
+
+// Whether the cgame that will run on this server is not ours (EternalJK's).
+static qboolean CL_ForeignCgameAhead( void ) {
+	char gameDir[MAX_OSPATH];
+
+	// With fs_globalcfg 0 the server's mod folder is mounted above everything once
+	// its gamestate comes in, so a cgame in that folder wins.
+	if ( !Cvar_VariableIntegerValue( "fs_globalcfg" ) && clc.serverGame[0] &&
+			Q_stricmp( clc.serverGame, BASEGAME ) && Q_stricmp( clc.serverGame, ETERNALJKGAME ) &&
+			FS_GameDirHasDLL( clc.serverGame, CL_CGAME_DLL ) ) {
+		return qtrue;
+	}
+	// Otherwise the folders mounted now decide. No cgame at all fails to load anyway.
+	return (qboolean)( FS_DLLSourceGame( CL_CGAME_DLL, gameDir, sizeof( gameDir ) ) &&
+		Q_stricmp( gameDir, ETERNALJKGAME ) );
+}
+
+// Whether to ask for what the server's getinfo reply offered (jof64, jofents).
+static qboolean CL_WantsServerExtensions( void ) {
+	if ( !clc.serverOffersJof64 && !clc.serverOffersJofents ) {
+		return qfalse;	// no getinfo reply, or a server that offers neither
+	}
+	if ( cl_jof64Refused && NET_CompareAdr( clc.serverAddress, cl_jof64RefusedAddress ) ) {
+		return qfalse;
+	}
+	if ( CL_ForeignCgameAhead() ) {
+		Com_DPrintf( "Not asking for more player slots or entities: the cgame is not EternalJK's\n" );
+		return qfalse;
+	}
+	return qtrue;
+}
+
+qboolean CL_RefuseExtendedSlots( void ) {
+	if ( cl_jof64Refused && NET_CompareAdr( clc.serverAddress, cl_jof64RefusedAddress ) ) {
+		return qfalse;
+	}
+	cl_jof64Refused = qtrue;
+	cl_jof64RefusedAddress = clc.serverAddress;
+	cl_jof64Rejoin = qtrue;
+	return qtrue;
+}
+
+/*
+=================
 CL_CheckForResend
 
 Resend a connect message if the last one has timed out
@@ -1970,6 +2103,7 @@ void CL_CheckForResend( void ) {
 		Com_sprintf(data, sizeof(data), "getchallenge %d", clc.challenge);
 
 		NET_OutOfBandPrint(NS_CLIENT, clc.serverAddress, data);
+		CL_LoadProfileEvent(CL_LOAD_CHALLENGE_SENT);
 		break;
 
 	case CA_CHALLENGING:
@@ -2050,8 +2184,25 @@ void CL_CheckForResend( void ) {
 		}
 		Info_SetValueForKey( info, "challenge", va("%i", clc.challenge ) );
 
+		// Ask to be shown every player slot (jof64): the server then sends jof64 and
+		// its real sv_maxclients in our serverinfo (CL_ClientSlots). Ask for entity
+		// numbers above 1023 (jofents): the server then sends jofents in our serverinfo
+		// and 11-bit entity numbers (CL_SetEntityBits). Added last, so a long userinfo
+		// can only lose these keys, never the challenge before them.
+		clc.askedJofents = qfalse;
+		if ( CL_WantsServerExtensions() ) {
+			if ( clc.serverOffersJof64 ) {
+				Info_SetValueForKey( info, "jof64", "1" );
+			}
+			if ( clc.serverOffersJofents ) {
+				Info_SetValueForKey( info, "jofents", JOFENTS_VALUE );
+				clc.askedJofents = (qboolean)!strcmp( Info_ValueForKey( info, "jofents" ), JOFENTS_VALUE );
+			}
+		}
+
 		Com_sprintf(data, sizeof(data), "connect \"%s\"", info );
 		NET_OutOfBandData( NS_CLIENT, clc.serverAddress, (byte *)data, strlen(data) );
+		CL_LoadProfileEvent(CL_LOAD_CONNECT_SENT);
 
 		// the most current userinfo has been sent, so watch for any
 		// newer changes to userinfo variables
@@ -2592,6 +2743,7 @@ void CL_ConnectionlessPacket( netadr_t from, msg_t *msg ) {
 		// a server proxy to hand off connections to multiple servers
 		clc.serverAddress = from;
 		Com_DPrintf ("challengeResponse: %d\n", clc.challenge);
+		CL_LoadProfileEvent(CL_LOAD_CHALLENGE_ACCEPTED);
 		return;
 	}
 
@@ -2611,7 +2763,12 @@ void CL_ConnectionlessPacket( netadr_t from, msg_t *msg ) {
 		}
 		Netchan_Setup (NS_CLIENT, &clc.netchan, from, Cvar_VariableValue( "net_qport" ) );
 		cls.state = CA_CONNECTED;
+		// jofents: the server can send snapshots before our gamestate, already in the
+		// entity number width it took from our connect packet. The gamestate's
+		// serverinfo then confirms it (CL_SetEntityBits).
+		clc.entityBits = clc.askedJofents ? GENTITYNUM_BITS_EXTENDED : 0;
 		clc.lastPacketSentTime = -9999;		// send first packet immediately
+		CL_LoadProfileEvent(CL_LOAD_CONNECT_ACCEPTED);
 		return;
 	}
 
@@ -2721,6 +2878,7 @@ void CL_PacketEvent( netadr_t from, msg_t *msg ) {
 		return;
 	}
 
+	CL_LoadProfileEvent(CL_LOAD_SERVER_PACKET);
 	if (!CL_Netchan_Process( &clc.netchan, msg) ) {
 		return;		// out of order, duplicated, etc
 	}
@@ -2968,6 +3126,12 @@ void CL_Frame ( int msec ) {
 	SE_CheckForLanguageUpdates();	// will take zero time to execute unless language changes, then will reload strings.
 									//	of course this still doesn't work for menus...
 
+	// CL_InitCGame dropped a server's extended player slots or entities: join it again without them
+	if ( cl_jof64Rejoin && cls.state == CA_DISCONNECTED ) {
+		cl_jof64Rejoin = qfalse;
+		Cbuf_AddText( "reconnect\n" );
+	}
+
 	if ( cls.state == CA_DISCONNECTED && !( Key_GetCatcher( ) & KEYCATCH_UI )
 		&& !com_sv_running->integer && cls.uiStarted ) {
 		// if disconnected, bring up the menu
@@ -3032,6 +3196,8 @@ void CL_Frame ( int msec ) {
 
 	// decide on the serverTime to render
 	CL_SetCGameTime();
+	if (clLoadProfilePending && cls.state == CA_ACTIVE)
+		CL_LoadProfileEvent(CL_LOAD_ACTIVE);
 
 	if (render) {
 		// update the screen
@@ -3123,13 +3289,20 @@ static void CL_ShutdownRef( qboolean restarting ) {
 	{
 		if ( re->Shutdown )
 		{
-			re->Shutdown(restarting ? qfalse : qtrue, restarting);
+			// GL can retain its engine-owned context across DLL reloads. Vulkan's
+			// device/instance live in the renderer DLL and must be destroyed before
+			// unloading it, including same-renderer video restarts. Keep restarting
+			// true so the renderer preserves Ghoul2 state and the SDL window.
+			const qboolean destroyResources = (!restarting ||
+				!Q_stricmp(activeRendererName, "rd-vulkan")) ? qtrue : qfalse;
+			re->Shutdown(destroyResources, restarting);
 		}
 	}
 
 	re = NULL;
 
 	if ( rendererLib != NULL ) {
+		cl_drawChatGif = NULL;
 		Sys_UnloadDll (rendererLib);
 		rendererLib = NULL;
 	}
@@ -3186,9 +3359,11 @@ void CL_StartHunkUsers( void ) {
 	}
 
 	if ( !cls.rendererStarted ) {
+		const int loadStage = Sys_Milliseconds();
 		cls.rendererStarted = qtrue;
 		Com_Memset(&cls.glconfig, 0, sizeof(cls.glconfig));
 		CL_InitRenderer();
+		CL_LoadProfileStage("renderer registration", loadStage);
 	}
 
 	if ( !cls.soundStarted ) {
@@ -3206,8 +3381,10 @@ void CL_StartHunkUsers( void ) {
 	}
 
 	if ( !cls.uiStarted ) {
+		const int loadStage = Sys_Milliseconds();
 		cls.uiStarted = qtrue;
 		CL_InitUI();
+		CL_LoadProfileStage("UI initialization", loadStage);
 	}
 }
 
@@ -3332,49 +3509,44 @@ static void CL_UpdateVulkanAvailability(void)
 }
 
 #define DEFAULT_RENDER_LIBRARY "rd-eternaljk"
+#define FALLBACK_RENDER_LIBRARY "rd-eternaljk"
+
+static void *CL_LoadRendererLibrary(void) {
+	char dllName[MAX_OSPATH];
+	cl_renderer = Cvar_Get("cl_renderer", DEFAULT_RENDER_LIBRARY, CVAR_ARCHIVE|CVAR_LATCH,
+		"Which native renderer library to use");
+	const qboolean allowFallback = Cvar_Get("cl_rendererFallback", "0", CVAR_NONE,
+		"Explicitly allow the legacy renderer if the selected renderer cannot load")->integer ? qtrue : qfalse;
+	if (!Q_stricmp(cl_renderer->string, "rd-vulkan") && ui_vulkan_supported && !ui_vulkan_supported->integer) {
+		if (!allowFallback)
+			Com_Error(ERR_FATAL, "Vulkan was selected, but no Vulkan loader is available.\n");
+		Com_Printf(S_COLOR_YELLOW "Vulkan is unavailable; the enabled fallback selects " FALLBACK_RENDER_LIBRARY "\n");
+		cl_renderer = Cvar_Set2("cl_renderer", FALLBACK_RENDER_LIBRARY, 0, qtrue);
+	}
+	Com_sprintf(dllName, sizeof(dllName), "%s_" ARCH_STRING DLL_EXT, cl_renderer->string);
+	void *library = Sys_LoadDll(dllName, qfalse);
+	if (!library && allowFallback && Q_stricmp(cl_renderer->string, FALLBACK_RENDER_LIBRARY)) {
+		Com_Printf("Renderer unavailable; the enabled fallback selects " FALLBACK_RENDER_LIBRARY "\n");
+		cl_renderer = Cvar_Set2("cl_renderer", FALLBACK_RENDER_LIBRARY, 0, qtrue);
+		Com_sprintf(dllName, sizeof(dllName), FALLBACK_RENDER_LIBRARY "_" ARCH_STRING DLL_EXT);
+		library = Sys_LoadDll(dllName, qfalse);
+	}
+	if (!library) Com_Error(ERR_FATAL, "Failed to load renderer %s\n", dllName);
+	return library;
+}
 
 void CL_InitRef( void ) {
 	static refimport_t ri;
-	refexport_t	*ret;
-	GetRefAPI_t	GetRefAPI;
-	char		dllName[MAX_OSPATH];
+	refexport_t *ret;
+	GetRefAPI_t GetRefAPI;
 
-//	Com_Printf( "----- Initializing Renderer ----\n" );
-	Com_Printf( "---------- Initializing Renderer ---------\n" );
-
-	cl_renderer = Cvar_Get( "cl_renderer", DEFAULT_RENDER_LIBRARY, CVAR_ARCHIVE|CVAR_LATCH, "Which renderer library to use" );
-
-	// rd-vulkan is a prebuilt module that calls Com_Error( ERR_FATAL ) if it
-	// cannot reach a Vulkan loader (an ICD on Linux, MoltenVK on macOS).  That
-	// happens during renderer init, long after the module has loaded, so the
-	// load-failure fallback below cannot catch it.  Refuse it up front instead,
-	// using the availability probe CL_UpdateVulkanAvailability() ran earlier.
-	if ( !Q_stricmp( cl_renderer->string, "rd-vulkan" )
-		&& ui_vulkan_supported && !ui_vulkan_supported->integer )
-	{
-		Com_Printf( S_COLOR_YELLOW "Vulkan is not available on this system, falling back to "
-			DEFAULT_RENDER_LIBRARY "\n" );
-		Cvar_ForceReset( "cl_renderer" );
-	}
-
-	Com_sprintf( dllName, sizeof( dllName ), "%s_" ARCH_STRING DLL_EXT, cl_renderer->string );
-
-	if( !(rendererLib = Sys_LoadDll( dllName, qfalse )) && strcmp( cl_renderer->string, cl_renderer->resetString ) )
-	{
-		Com_Printf( "failed: trying to load fallback renderer\n" );
-		Cvar_ForceReset( "cl_renderer" );
-
-		Com_sprintf( dllName, sizeof( dllName ), DEFAULT_RENDER_LIBRARY "_" ARCH_STRING DLL_EXT );
-		rendererLib = Sys_LoadDll( dllName, qfalse );
-	}
-
-	if ( !rendererLib ) {
-		Com_Error( ERR_FATAL, "Failed to load renderer\n" );
-	}
+	Com_Printf("---------- Initializing Renderer ---------\n");
+	rendererLib = CL_LoadRendererLibrary();
 
 	memset( &ri, 0, sizeof( ri ) );
 
 	GetRefAPI = (GetRefAPI_t)Sys_LoadFunction( rendererLib, "GetRefAPI" );
+	cl_drawChatGif = (drawChatGif_t)Sys_LoadFunction( rendererLib, "DrawChatGif" );
 	if ( !GetRefAPI )
 		Com_Error( ERR_FATAL, "Can't load symbol GetRefAPI: '%s'", Sys_LibraryError() );
 
@@ -3411,6 +3583,8 @@ void CL_InitRef( void ) {
 	ri.FS_FreeFileList = FS_FreeFileList;
 	ri.FS_Read = FS_Read;
 	ri.FS_ReadFile = FS_ReadFile;
+	ri.FS_GetReadFileIdentity = FS_GetReadFileIdentity;
+	ri.FS_GetWritePath = FS_GetWritePath;
 	ri.FS_FCloseFile = FS_FCloseFile;
 	ri.FS_FOpenFileRead = FS_FOpenFileRead;
 	ri.FS_FOpenFileWrite = FS_FOpenFileWrite;
@@ -3448,8 +3622,10 @@ void CL_InitRef( void ) {
 	ri.WIN_SetGamma = WIN_SetGamma;
     ri.WIN_Shutdown = WIN_Shutdown;
     ri.WIN_Present = WIN_Present;
-	ri.GL_GetProcAddress = WIN_GL_GetProcAddress;
-	ri.GL_ExtensionSupported = WIN_GL_ExtensionSupported;
+	if (Q_stricmp(cl_renderer->string, "rd-vulkan")) {
+		ri.GL_GetProcAddress = WIN_GL_GetProcAddress;
+		ri.GL_ExtensionSupported = WIN_GL_ExtensionSupported;
+	}
 
 #if WIN32
 	//ri.VK_GetInstanceExtensions = WIN_VK_GetInstanceExtensions;
@@ -4058,6 +4234,7 @@ void CL_Init( void ) {
 	// register our variables
 	//
 	cl_noprint = Cvar_Get( "cl_noprint", "0", 0 );
+	Cvar_Get("cl_loadTimings", "0", CVAR_TEMP, "Print loading phases and connect-to-first-frame timing");
 	cl_motd = Cvar_Get ("cl_motd", "1", CVAR_ARCHIVE_ND, "Display welcome message from master server on the bottom of connection screen" );
 	cl_motdServer[0] = Cvar_Get( "cl_motdServer1", UPDATE_SERVER_NAME, 0 );
 	cl_motdServer[1] = Cvar_Get( "cl_motdServer2", JKHUB_UPDATE_SERVER_NAME, 0 );
@@ -4370,7 +4547,8 @@ void CL_Shutdown( void ) {
 	Cmd_RemoveCommand("fps_max");
 
 #if defined(DISCORD) && defined(FINAL_BUILD)
-	if (cl_discordRichPresence->integer || cls.discordInitialized)
+	// Startup errors can reach shutdown before CL_Init registers this cvar.
+	if ((cl_discordRichPresence && cl_discordRichPresence->integer) || cls.discordInitialized)
 		CL_DiscordShutdown();
 #endif
 
@@ -4539,6 +4717,11 @@ void CL_ServerInfoPacket( netadr_t from, msg_t *msg ) {
 
 		//it seems Aspyr removed trap_SnapVector from their new ports, i guess because it's the only code that was written in raw assembly and it was just easier to remove lol
 		Cvar_Set("pmove_float", "0");
+
+		// for the connect packet: does it have more than 32 player slots or 1024 entities, and its mod
+		clc.serverOffersJof64 = (qboolean)( atoi( Info_ValueForKey( infoString, "jof64" ) ) == 1 );
+		clc.serverOffersJofents = (qboolean)!strcmp( Info_ValueForKey( infoString, "jofents" ), JOFENTS_VALUE );
+		Q_strncpyz( clc.serverGame, Info_ValueForKey( infoString, "game" ), sizeof( clc.serverGame ) );
 	}
 
 	// if this is an MB2 server, ignore it
