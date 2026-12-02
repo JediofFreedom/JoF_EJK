@@ -192,7 +192,7 @@ static qboolean isStaticShader(shader_t *shader)
 	if (shader->isStaticShader)
 		return qtrue;
 
-	if (shader->isSky || shader->remappedShader)
+	if (shader->isSky)
 		return qfalse;
 
 	if (shader->numDeforms || shader->numUnfoggedPasses > MAX_VBO_STAGES)
@@ -1293,6 +1293,26 @@ static msurface_t *vbo_nthSurface( int i )
 	return NULL;
 }
 
+static void VBO_BakeSurface( msurface_t *sf, int itemIndex )
+{
+	shader_t *remap = sf->shader->remappedShader;
+
+	sf->shader->remappedShader = NULL;
+	RB_BeginSurface(sf->shader, 0);
+	tess.allowVBO = qfalse; // block execution of VBO path as we need to tesselate geometry
+#ifdef USE_TESS_NEEDS_NORMAL
+	tess.needsNormal = qtrue;
+#endif
+#ifdef USE_TESS_NEEDS_ST2
+	tess.needsST2 = qtrue;
+#endif
+	// tesselate
+	rb_surfaceTable[*sf->data](sf->data); // VBO_PushData() may be called multiple times there
+	// setup colors and texture coordinates
+	VBO_PushData( itemIndex, &tess );
+	sf->shader->remappedShader = remap;
+}
+
 void R_BuildWorldVBO( void )
 {
 	int surfCount = 0, w;
@@ -1472,18 +1492,7 @@ void R_BuildWorldVBO( void )
 			ri.Error(ERR_DROP, "Unexpected surface type");
 		}
 		initItem(vbo->items + i + 1);
-		RB_BeginSurface(sf->shader, 0);
-		tess.allowVBO = qfalse; // block execution of VBO path as we need to tesselate geometry
-#ifdef USE_TESS_NEEDS_NORMAL
-		tess.needsNormal = qtrue;
-#endif
-#ifdef USE_TESS_NEEDS_ST2
-		tess.needsST2 = qtrue;
-#endif
-		// tesselate
-		rb_surfaceTable[*sf->data](sf->data); // VBO_PushData() may be called multiple times there
-		// setup colors and texture coordinates
-		VBO_PushData( i + 1, &tess);
+		VBO_BakeSurface(sf, i + 1);
 #ifdef USE_VBO_GRID
 		if (grid->surfaceType == SF_GRID) {
 			vbo_item_t *vi = vbo->items + i + 1;
