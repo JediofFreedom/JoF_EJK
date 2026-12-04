@@ -29,6 +29,13 @@ for 100 draws. Production descriptor constants and dynamic-state enums are
 extracted rather than duplicated. `DYNAMIC_SOURCE_DIR` can select pre-fix bloom,
 glow and geometry sources independently of `CORE_SOURCE_DIR`.
 
+The `depth_bias` case draws with and without `polygonOffset` and records the
+arguments passed to `vkCmdSetDepthBias`. The fixture is built twice, as
+`vulkan_core_dynamic_state` (forward depth) and
+`vulkan_core_dynamic_state_reversed` (`USE_REVERSED_DEPTH`, the production
+setting from `vk_local.h`). The reversed build must receive the negated
+constant and slope factors.
+
 Descriptor restore cases additionally run the actual descriptor-update and bind
 helpers. The mock models Vulkan pipeline-layout compatibility and descriptor
 set disturbance: a fogged world draw, incompatible postFX descriptors, and a

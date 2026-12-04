@@ -146,9 +146,17 @@ target_include_directories(vulkan_core_dynamic_state PRIVATE "${CMAKE_CURRENT_BI
 if(MSVC)
   target_compile_options(vulkan_core_dynamic_state PRIVATE /EHsc)
 endif()
-foreach(part bloom glow fastpath changed fog_bloom fog_glow no_fog)
+foreach(part bloom glow fastpath changed fog_bloom fog_glow no_fog depth_bias)
   add_test(NAME vulkan_dynamic_${part} COMMAND vulkan_core_dynamic_state ${part})
 endforeach()
+# Production defines USE_REVERSED_DEPTH in vk_local.h; cover that depth-bias branch too.
+add_executable(vulkan_core_dynamic_state_reversed dynamic_state.cpp)
+target_include_directories(vulkan_core_dynamic_state_reversed PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${EJK_SOURCE_DIR}/codemp/rd-vulkan")
+target_compile_definitions(vulkan_core_dynamic_state_reversed PRIVATE USE_REVERSED_DEPTH)
+if(MSVC)
+  target_compile_options(vulkan_core_dynamic_state_reversed PRIVATE /EHsc)
+endif()
+add_test(NAME vulkan_dynamic_depth_bias_reversed COMMAND vulkan_core_dynamic_state_reversed depth_bias)
 
 set(ATTACHMENT_SOURCE_DIR "${CORE_SOURCE_DIR}" CACHE PATH "Actual attachment source/header; may select pre-fix snapshot")
 file(READ "${ATTACHMENT_SOURCE_DIR}/vk_local.h" attachment_types)

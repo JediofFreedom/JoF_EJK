@@ -29,8 +29,10 @@ static struct{int dirty_depth_attachment;}vk_world;
 static struct{bool doneBloom,doneSurfaces;}backEnd;
 struct Shader{bool polygonOffset;}shader;
 static struct{Shader*shader;int numVertexes,multiDrawPrimitives;size_t multiDrawFirstIndex[4];uint32_t multiDrawNumIndexes[4];}tess;
-static struct{float value;}offsetSetting;
-static decltype(offsetSetting)*r_offsetUnits=&offsetSetting,*r_offsetFactor=&offsetSetting;
+static struct Setting{float value;}offsetUnits,offsetFactor;
+static Setting*r_offsetUnits=&offsetUnits,*r_offsetFactor=&offsetFactor;
+static int biasSets;
+static float biasConstant,biasClamp,biasSlope;
 static VkRect2D desired;
 static int scissorSets,viewportSets,binds,staticBinds,indexedDraws;
 static VkPipeline bound;
@@ -59,7 +61,7 @@ static void qvkCmdSetViewport(VkCommandBuffer,uint32_t,uint32_t,const VkViewport
 static void qvkCmdDrawIndexed(VkCommandBuffer,uint32_t,uint32_t,uint32_t,int32_t,uint32_t){CHECK(!isStatic(bound));CHECK(nativeScissorValid&&nativeViewportValid);if(usesFog)CHECK(nativeDescriptor[VK_DESC_FOG_COLLAPSE].valid&&nativeDescriptor[VK_DESC_FOG_COLLAPSE].layout==vk.pipeline_layout&&nativeDescriptor[VK_DESC_FOG_COLLAPSE].handle==descriptor(50));++indexedDraws;}
 static void qvkCmdDraw(VkCommandBuffer,uint32_t,uint32_t,uint32_t,uint32_t){if(!isStatic(bound))CHECK(nativeScissorValid&&nativeViewportValid);}
 static void qvkCmdDrawIndexedIndirect(VkCommandBuffer,VkBuffer,VkDeviceSize,uint32_t,uint32_t){CHECK(nativeScissorValid&&nativeViewportValid);}
-static void qvkCmdSetDepthBias(VkCommandBuffer,float,float,float){}
+static void qvkCmdSetDepthBias(VkCommandBuffer,float constant,float clamp,float slope){++biasSets;biasConstant=constant;biasClamp=clamp;biasSlope=slope;}
 VkDrawIndexedIndirectCommand*vk_reserve_draw_indexed_indirect(uint32_t,uint32_t*){return nullptr;}
 static void vk_end_render_pass(){}
 static void vk_begin_bloom_extract_render_pass(){}
@@ -81,6 +83,7 @@ static void qvkCmdBindDescriptorSets(VkCommandBuffer,VkPipelineBindPoint,VkPipel
 #include "dynamic_state.h"
 static void reset(){
  vk={};command={};vk.cmd=&command;command.depth_range=DEPTH_RANGE_COUNT;command.descriptor_set.start=~0U;vk.fboActive=true;backEnd={};backEnd.doneSurfaces=true;shader={};tess={};tess.shader=&shader;tess.numVertexes=3;command.num_indexes=3;
+ offsetUnits.value=offsetFactor.value=0;biasSets=0;biasConstant=biasClamp=biasSlope=0;
  desired={};desired.extent={640,480};scissorSets=viewportSets=binds=staticBinds=indexedDraws=0;bound=VK_NULL_HANDLE;nativeScissorValid=nativeViewportValid=usesFog=false;
  vk.bloom_extract_pipeline=handle(101);vk.bloom_blend_pipeline=handle(102);vk.dglow_blend_pipeline=handle(103);
  vk.pipeline_layout=layout(1);vk.pipeline_layout_post_process=layout(2);vk.pipeline_layout_blend=layout(3);
@@ -117,6 +120,18 @@ static void fog_restore(bool glow,bool fog){
  draw();CHECK(indexedDraws==2);
  if(!fog)CHECK(command.descriptor_set.current[VK_DESC_FOG_COLLAPSE]==VK_NULL_HANDLE);
 }
+static void depth_bias(){
+ reset();offsetUnits.value=-2.0f;offsetFactor.value=-1.5f;
+ draw();CHECK(biasSets==0&&indexedDraws==1);
+ // A polygon-offset (decal) draw passes the bias in the active depth convention.
+ shader.polygonOffset=true;draw();CHECK(biasSets==1&&indexedDraws==2);
+#ifdef USE_REVERSED_DEPTH
+ CHECK(biasConstant==2.0f&&biasSlope==1.5f);
+#else
+ CHECK(biasConstant==-2.0f&&biasSlope==-1.5f);
+#endif
+ CHECK(biasClamp==0.0f);
+}
 int main(int argc,char**argv){std::string part=argc>1?argv[1]:"all";
  if(part=="all"||part=="fog_bloom")fog_restore(false,true);
  if(part=="all"||part=="fog_glow")fog_restore(true,true);
@@ -128,5 +143,6 @@ int main(int argc,char**argv){std::string part=argc>1?argv[1]:"all";
   reset();for(int i=0;i<100;++i)draw();CHECK(scissorSets==1&&viewportSets==1&&binds==1&&indexedDraws==100);
   vk.renderPassIndex=RENDER_PASS_SCREENMAP;CHECK(!vk_bloom()&&!vk_begin_dglow_blur());CHECK(staticBinds==0);draw();CHECK(scissorSets==1);
  }
+ if(part=="all"||part=="depth_bias")depth_bias();
  std::printf("%d actual static/dynamic pipeline transition checks passed\n",checks);
 }
