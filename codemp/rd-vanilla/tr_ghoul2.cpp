@@ -1470,7 +1470,7 @@ void G2_TransformBone (int child,CBoneCache &BC)
 	static mdxaSkel_t		*skel;
 	static mdxaSkelOffsets_t *offsets;
 	boneInfo_v		&boneList = *BC.rootBoneList;
-	static int				j, boneListIndex;
+	int						j, boneListIndex;
 	int				angleOverride = 0;
 
 #if DEBUG_G2_TIMING
@@ -1482,22 +1482,32 @@ void G2_TransformBone (int child,CBoneCache &BC)
 	{
 		// we found a bone in the list - we need to override something here.
 
+		// Bind the entry once instead of re-indexing boneList[boneListIndex]
+		// on every use.  The repeated indexing let 32-bit MSVC carry the
+		// wrong base pointer into the merge point of the blend/no-blend
+		// branches, so the no-blend path dereferenced
+		// boneListIndex * sizeof(boneInfo_t) + bone.boneNumber - a near-null
+		// address - and crashed the client.  rd-rend2 already binds a
+		// reference here; keep these in step.
+		boneInfo_t		&bone = boneList[boneListIndex];
+		const int		boneFlags = bone.flags;
+
 		// do we override the rotational angles?
-		if ((boneList[boneListIndex].flags) & (BONE_ANGLES_TOTAL))
+		if (boneFlags & (BONE_ANGLES_TOTAL))
 		{
-			angleOverride = (boneList[boneListIndex].flags) & (BONE_ANGLES_TOTAL);
+			angleOverride = boneFlags & (BONE_ANGLES_TOTAL);
 		}
 
 		// set blending stuff if we need to
-		if (boneList[boneListIndex].flags & BONE_ANIM_BLEND)
+		if (boneFlags & BONE_ANIM_BLEND)
 		{
-			float blendTime = BC.incomingTime - boneList[boneListIndex].blendStart;
+			float blendTime = BC.incomingTime - bone.blendStart;
 			// only set up the blend anim if we actually have some blend time left on this bone anim - otherwise we might corrupt some blend higher up the hiearchy
-			if (blendTime>=0.0f&&blendTime < boneList[boneListIndex].blendTime)
+			if (blendTime>=0.0f&&blendTime < bone.blendTime)
 			{
-				TB.blendFrame	 = boneList[boneListIndex].blendFrame;
-				TB.blendOldFrame = boneList[boneListIndex].blendLerpFrame;
-				TB.blendLerp = (blendTime / boneList[boneListIndex].blendTime);
+				TB.blendFrame	 = bone.blendFrame;
+				TB.blendOldFrame = bone.blendLerpFrame;
+				TB.blendLerp = (blendTime / bone.blendTime);
 				TB.blendMode = true;
 			}
 			else
@@ -1505,16 +1515,16 @@ void G2_TransformBone (int child,CBoneCache &BC)
 				TB.blendMode = false;
 			}
 		}
-		else if (/*r_Ghoul2NoBlend->integer||*/((boneList[boneListIndex].flags) & (BONE_ANIM_OVERRIDE_LOOP | BONE_ANIM_OVERRIDE)))
+		else if (/*r_Ghoul2NoBlend->integer||*/(boneFlags & (BONE_ANIM_OVERRIDE_LOOP | BONE_ANIM_OVERRIDE)))
 		// turn off blending if we are just doing a straing animation override
 		{
 			TB.blendMode = false;
 		}
 
 		// should this animation be overridden by an animation in the bone list?
-		if ((boneList[boneListIndex].flags) & (BONE_ANIM_OVERRIDE_LOOP | BONE_ANIM_OVERRIDE))
+		if (boneFlags & (BONE_ANIM_OVERRIDE_LOOP | BONE_ANIM_OVERRIDE))
 		{
-			G2_TimingModel(boneList[boneListIndex],BC.incomingTime,BC.header->numFrames,TB.currentFrame,TB.newFrame,TB.backlerp);
+			G2_TimingModel(bone,BC.incomingTime,BC.header->numFrames,TB.currentFrame,TB.newFrame,TB.backlerp);
 		}
 #if DEBUG_G2_TIMING
 		printTiming=true;
