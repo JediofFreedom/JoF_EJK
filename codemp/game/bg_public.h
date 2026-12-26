@@ -2025,7 +2025,7 @@ extern int forcePowerDarkLight[NUM_FORCE_POWERS];
 #define MAX_ARENAS			1024
 #define	MAX_ARENAS_TEXT		8192
 
-#define MAX_BOTS			1024
+#define MAX_BOTS			4096
 #define MAX_BOTS_TEXT		8192
 
 #define	HYPERSPACE_TIME				4000 //For hyperspace triggers
