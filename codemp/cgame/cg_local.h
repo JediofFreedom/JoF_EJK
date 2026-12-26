@@ -2197,7 +2197,10 @@ typedef struct cgEffects_s {
 	fxHandle_t	flameThrowerHit;
 } cgEffects_t;
 
-#define MAX_STATIC_MODELS 4000
+#define MAX_STATIC_MODELS 16384
+
+// brush models of a map and its sub BSPs; the engine's MAX_SUBMODELS (cm_local.h)
+#define MAX_INLINE_MODELS 2048
 
 typedef struct cg_staticmodel_s {
 	qhandle_t		model;
@@ -2310,8 +2313,8 @@ typedef struct cgs_s {
 	qhandle_t		gameIcons[MAX_ICONS];
 
 	int				numInlineModels;
-	qhandle_t		inlineDrawModel[MAX_MODELS];
-	vec3_t			inlineModelMidpoints[MAX_MODELS];
+	qhandle_t		inlineDrawModel[MAX_INLINE_MODELS];
+	vec3_t			inlineModelMidpoints[MAX_INLINE_MODELS];
 
 	clientInfo_t	clientinfo[MAX_CLIENT_SLOTS];
 

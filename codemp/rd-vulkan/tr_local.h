@@ -538,7 +538,7 @@ enum surfaceSpriteOrientation_t
 	SURFSPRITE_FACING_ANY,
 };
 
-#define	MAX_IMAGE_ANIMATIONS	32
+#define	MAX_IMAGE_ANIMATIONS	64
 
 typedef struct textureBundle_s {
 	image_t			*image[MAX_IMAGE_ANIMATIONS];
@@ -1378,7 +1378,7 @@ typedef struct model_s {
 } model_t;
 
 
-#define	MAX_MOD_KNOWN	1024
+#define	MAX_MOD_KNOWN	8192	// every brush model of the map takes one too
 
 void		R_ModelInit ( void );
 
@@ -1392,11 +1392,11 @@ void		R_Modellist_f ( void );
 //====================================================
 
 
-#define	MAX_DRAWIMAGES			4096
+#define	MAX_DRAWIMAGES			16384
 #define	MAX_LIGHTMAPS			256
 #define	MAX_SKINS				1024
 
-#define	MAX_DRAWSURFS			0x10000
+#define	MAX_DRAWSURFS			0x40000	// power of two, see DRAWSURF_MASK
 #define	DRAWSURF_MASK			( MAX_DRAWSURFS - 1 )
 
 /*

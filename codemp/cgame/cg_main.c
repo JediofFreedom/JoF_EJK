@@ -1793,6 +1793,9 @@ Ghoul2 Insert End
 
 	// register the inline models
 	breakPoint = cgs.numInlineModels = trap->CM_NumInlineModels();
+	if ( cgs.numInlineModels > MAX_INLINE_MODELS ) {
+		trap->Error( ERR_DROP, "MAX_INLINE_MODELS(%i) exceeded: %i", MAX_INLINE_MODELS, cgs.numInlineModels );
+	}
 	for ( i = 1 ; i < cgs.numInlineModels ; i++ ) {
 		char	name[10];
 		vec3_t			mins, maxs;
@@ -1859,6 +1862,9 @@ Ghoul2 Insert Start
 			break;
 		}
 
+		if ( breakPoint >= MAX_INLINE_MODELS ) {
+			trap->Error( ERR_DROP, "MAX_INLINE_MODELS(%i) exceeded by %s", MAX_INLINE_MODELS, bspName );
+		}
 		trap->CM_LoadMap( bspName, qtrue );
 		cgs.inlineDrawModel[breakPoint] = trap->R_RegisterModel( bspName );
 		trap->R_ModelBounds( cgs.inlineDrawModel[breakPoint], mins, maxs );
@@ -1867,7 +1873,7 @@ Ghoul2 Insert Start
 			cgs.inlineModelMidpoints[breakPoint][j] = mins[j] + 0.5 * ( maxs[j] - mins[j] );
 		}
 		breakPoint++;
-		for(sub=1;sub<MAX_MODELS;sub++)
+		for(sub=1;sub<MAX_INLINE_MODELS && breakPoint<MAX_INLINE_MODELS;sub++)
 		{
 			Com_sprintf(temp, MAX_QPATH, "*%d-%d", i, sub);
 			cgs.inlineDrawModel[breakPoint] = trap->R_RegisterModel( temp );

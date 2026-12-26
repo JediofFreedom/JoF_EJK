@@ -866,7 +866,7 @@ typedef struct world_s {
 
 //======================================================================
 
-#define	MAX_MOD_KNOWN	1024
+#define	MAX_MOD_KNOWN	8192	// every brush model of the map takes one too
 
 void		R_ModelInit (void);
 
@@ -881,11 +881,11 @@ void		R_Modellist_f (void);
 
 
 #define	MAX_DRAWIMAGES			2048
-#define	MAX_LIGHTMAPS			256
+#define	MAX_LIGHTMAPS			1024
 #define	MAX_SKINS				4096
 
 
-#define	MAX_DRAWSURFS			0x10000
+#define	MAX_DRAWSURFS			0x40000	// power of two, see DRAWSURF_MASK
 #define	DRAWSURF_MASK			(MAX_DRAWSURFS-1)
 
 /*

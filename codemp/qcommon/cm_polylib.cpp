@@ -78,8 +78,8 @@ void	WindingBounds (winding_t *w, vec3_t mins, vec3_t maxs)
 	float	v;
 	int		i,j;
 
-	mins[0] = mins[1] = mins[2] = MAX_MAP_BOUNDS;
-	maxs[0] = maxs[1] = maxs[2] = -MAX_MAP_BOUNDS;
+	mins[0] = mins[1] = mins[2] = MAX_MAP_BOUNDS_LARGE;
+	maxs[0] = maxs[1] = maxs[2] = -MAX_MAP_BOUNDS_LARGE;
 
 	for (i=0 ; i<w->numpoints ; i++)
 	{
@@ -99,7 +99,7 @@ void	WindingBounds (winding_t *w, vec3_t mins, vec3_t maxs)
 BaseWindingForPlane
 =================
 */
-winding_t *BaseWindingForPlane (vec3_t normal, float dist)
+winding_t *BaseWindingForPlane (vec3_t normal, float dist, float extent)
 {
 	int		i, x;
 	float	max, v;
@@ -142,8 +142,8 @@ winding_t *BaseWindingForPlane (vec3_t normal, float dist)
 
 	CrossProduct (vup, normal, vright);
 
-	VectorScale (vup, MAX_MAP_BOUNDS, vup);
-	VectorScale (vright, MAX_MAP_BOUNDS, vright);
+	VectorScale (vup, extent, vup);
+	VectorScale (vright, extent, vright);
 
 // project a really big	axis aligned box onto the plane
 	w = AllocWinding (4);
