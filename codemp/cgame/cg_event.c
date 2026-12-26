@@ -4026,7 +4026,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 			}
 			else
 			{
-				s = CG_ConfigString( CS_EFFECTS + es->eventParm );
+				s = CG_ConfigString( BG_EffectConfigstring( es->eventParm ) );
 				if (s && s[0])
 				{
 					efxIndex = trap->FX_RegisterEffect(s);
@@ -4101,21 +4101,21 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 			centity_t *vChatEnt = &cg_entities[clientNum];
 			char descr[1024] = {0};
 
-			Q_strncpyz(descr, CG_GetStringForVoiceSound(CG_ConfigString( CS_SOUNDS + es->eventParm )), sizeof( descr ) );
+			Q_strncpyz(descr, CG_GetStringForVoiceSound(CG_ConfigString( BG_SoundConfigstring( es->eventParm ) )), sizeof( descr ) );
 
 			//if (cg_debugEvents.integer == 3)
-				//Com_Printf("VGS Playing: %s, %i\n", descr, CS_SOUNDS + es->eventParm);
+				//Com_Printf("VGS Playing: %s, %i\n", descr, BG_SoundConfigstring( es->eventParm ));
 
 			if (!sfx)
 			{
-				s = CG_ConfigString( CS_SOUNDS + es->eventParm );
+				s = CG_ConfigString( BG_SoundConfigstring( es->eventParm ) );
 				sfx = CG_CustomSound( clientNum, s );
 			}
 
 			if (sfx)
 			{
 				int ourTeam;
-				s = CG_ConfigString(CS_SOUNDS + es->eventParm); //eh?
+				s = CG_ConfigString(BG_SoundConfigstring( es->eventParm )); //eh?
 
 				ourTeam = cg.predictedPlayerState.persistant[PERS_TEAM];
 				if (cg.predictedPlayerState.pm_flags & PMF_FOLLOW)
@@ -4195,7 +4195,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 				} else {
 					sfxHandle_t sfx;
 
-					s = CG_ConfigString( CS_SOUNDS + es->eventParm );
+					s = CG_ConfigString( BG_SoundConfigstring( es->eventParm ) );
 					sfx = CG_CustomSound( es->number, s );
 					if ( CG_ClassifyVoiceLine( s, &voiceLine ) && CG_VoiceLineThrottled( es->number, voiceLine, sfx ) )
 						break;
@@ -4210,7 +4210,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 		if ( cgs.gameSounds[ es->eventParm ] ) {
 			trap->S_StartSound (NULL, cg.snap->ps.clientNum, CHAN_MENU1, cgs.gameSounds[ es->eventParm ] );
 		} else {
-			s = CG_ConfigString( CS_SOUNDS + es->eventParm );
+			s = CG_ConfigString( BG_SoundConfigstring( es->eventParm ) );
 			trap->S_StartSound (NULL, cg.snap->ps.clientNum, CHAN_MENU1, CG_CustomSound( es->number, s ) );
 		}
 		break;
@@ -4298,7 +4298,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 		} else {
 			sfxHandle_t sfx;
 
-			s = CG_ConfigString( CS_SOUNDS + es->eventParm );
+			s = CG_ConfigString( BG_SoundConfigstring( es->eventParm ) );
 			sfx = CG_CustomSound( es->clientNum, s );
 			if ( CG_ClassifyVoiceLine( s, &voiceLine ) && CG_VoiceLineThrottled( es->clientNum, voiceLine, sfx ) )
 				break;
@@ -4419,7 +4419,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 		}
 		else
 		{
-			s = CG_ConfigString( CS_SOUNDS + es->eventParm );
+			s = CG_ConfigString( BG_SoundConfigstring( es->eventParm ) );
 			isnd = CG_CustomSound(es->number, s);
 		}
 

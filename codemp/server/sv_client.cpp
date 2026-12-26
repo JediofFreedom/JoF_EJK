@@ -311,6 +311,9 @@ gotnewcl:
 	// save the challenge
 	newcl->challenge = challenge;
 
+	// can it read configstrings past the stock ones? It keeps that for the whole connection
+	newcl->extendedConfigstrings = (qboolean)!strcmp( Info_ValueForKey( userinfo, "jofcs" ), JOFCS_VALUE );
+
 	// save the address
 	Netchan_Setup (NS_SERVER, &newcl->netchan , from, qport);
 
@@ -469,11 +472,13 @@ void SV_CreateClientGameStateMessage( client_t *client, msg_t *msg ) {
 	MSG_WriteLong( msg, client->reliableSequence );
 
 	// write the configstrings
-	for ( start = 0 ; start < MAX_CONFIGSTRINGS ; start++ ) {
-		if (sv.configstrings[start][0]) {
+	SV_SetMessageFormat( client, msg );
+	for ( start = 0 ; start < MAX_CONFIGSTRINGS_EXTENDED ; start++ ) {
+		const char *configstring = SV_ClientConfigstring( client, start );
+		if (configstring[0]) {
 			MSG_WriteByte( msg, svc_configstring );
 			MSG_WriteShort( msg, start );
-			MSG_WriteBigString( msg, sv.configstrings[start] );
+			MSG_WriteBigString( msg, configstring );
 		}
 	}
 
@@ -514,7 +519,7 @@ void SV_SendClientGameState( client_t *client ) {
 	msg_t		msg;
 	byte		msgBuffer[MAX_MSGLEN];
 
-	MSG_Init( &msg, msgBuffer, sizeof( msgBuffer ) );
+	MSG_Init( &msg, msgBuffer, SV_MaxMessageLength( client ) );
 
 	// MW - my attempt to fix illegible server message errors caused by
 	// packet fragmentation of initial snapshot.
@@ -541,6 +546,15 @@ void SV_SendClientGameState( client_t *client ) {
 
 	SV_CreateClientGameStateMessage( client, &msg );
 
+	// it could never arrive whole: say so instead of sending it again and again
+	if ( msg.overflowed ) {
+		Com_Printf( S_COLOR_YELLOW "The gamestate of this map is too long for %s (over %i bytes)\n", client->name, msg.maxsize );
+		SV_DropClient( client, "This map has too many sounds and entities to send" );
+		// the reason above only shows once in the map; this shows while connecting
+		NET_OutOfBandPrint( NS_SERVER, client->netchan.remoteAddress, "print\nThis map has too many sounds and entities to send\n" );
+		return;
+	}
+
 	// deliver this to the client
 	SV_SendMessageToClient( &msg, client );
 }
@@ -551,7 +565,7 @@ void SV_SendClientMapChange( client_t *client )
 	msg_t		msg;
 	byte		msgBuffer[MAX_MSGLEN];
 
-	MSG_Init( &msg, msgBuffer, sizeof( msgBuffer ) );
+	MSG_Init( &msg, msgBuffer, SV_MaxMessageLength( client ) );
 
 	// NOTE, MRE: all server->client messages now acknowledge
 	// let the client know which reliable clientCommands we have received

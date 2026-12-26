@@ -306,7 +306,7 @@ static void CG_EntityEffects( centity_t *cent ) {
 
 	// add loop sound
 	if ( cent->currentState.loopSound || ((cent->currentState.loopIsSoundset && cent->currentState.number >= CLIENT_SLOTS)
-		&& cent->currentState.loopSound < MAX_SOUNDS)) {
+		&& cent->currentState.loopSound < MAX_SOUNDS_EXTENDED)) {
 		sfxHandle_t realSoundIndex = -1;
 
 		if (cent->currentState.loopIsSoundset && cent->currentState.number >= CLIENT_SLOTS)
@@ -3785,7 +3785,7 @@ static void CG_FX( centity_t *cent )
 	}
 	else
 	{
-		s = CG_ConfigString( CS_EFFECTS + s1->modelindex );
+		s = CG_ConfigString( BG_EffectConfigstring( s1->modelindex ) );
 		if (s && s[0])
 		{
 			efxIndex = trap->FX_RegisterEffect(s);

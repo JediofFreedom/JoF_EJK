@@ -119,7 +119,7 @@ typedef struct clientActive_s {
 									// cleared when CL_AdjustTimeDelta looks at it
 	qboolean	newSnapshots;		// set on parse of any valid packet
 
-	gameStateExtended_t	gameState;	// configstrings
+	gameStateWide_t	gameState;	// configstrings
 	char		mapname[MAX_QPATH];	// extracted from CS_SERVERINFO
 
 	int			parseEntitiesNum;	// index (not anded off) into cl_parse_entities[]
@@ -245,6 +245,9 @@ typedef struct clientConnection_s {
 	qboolean	serverOffersJofents;		// its getinfo reply has jofents\2048: entity numbers above 1023
 	qboolean	askedJofents;				// our connect userinfo had jofents=2048
 	int			entityBits;					// entity number width of this gamestate and its snapshots: 0 = classic
+	qboolean	serverOffersJofcs;			// its getinfo reply has jofcs\2660: configstrings past the stock 1700
+	qboolean	askedJofcs;					// our connect userinfo had jofcs=2660
+	int			soundBits;					// sound number width of this gamestate and its snapshots: 0 = classic
 
 	// these are our reliable messages that go to the server
 	int			reliableSequence;
@@ -577,6 +580,8 @@ qboolean CL_GetDefaultState( int index, entityState_t *state );
 int CL_ClientSlots( void );	// 32, or up to 64 on a server with more than 32 player slots
 qboolean CL_CgameHasClientSlots( void );	// the loaded cgame can show more than 32 players
 qboolean CL_CgameHasExtendedEntities( void );	// the loaded cgame takes entity numbers above 1023
+qboolean CL_CgameHasExtendedConfigstrings( void );	// the loaded cgame takes the sounds and effects past the stock ones
+qboolean CL_NextCgameHasExtendedConfigstrings( void );	// the same for the one a local game will load
 qboolean CL_RefuseExtendedSlots( void );	// stop asking this server for them and join it again; qfalse if already stopped
 void CL_FreeUnstartedCGame( void );
 qboolean CL_GetServerCommand( int serverCommandNumber );

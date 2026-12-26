@@ -482,6 +482,8 @@ void CL_Record_f( void ) {
 	MSG_Init (&buf, bufData, sizeof(bufData));
 	MSG_Bitstream(&buf);
 	buf.entityBits = clc.entityBits;	// jofents: the baselines and later snapshots in this demo
+	buf.soundBits = clc.soundBits;		// jofcs: the same for sound numbers
+	buf.extendedSounds = (qboolean)( clc.soundBits != 0 );
 
 	// NOTE, MRE: all server->client messages now acknowledge
 	MSG_WriteLong( &buf, clc.reliableSequence );
@@ -490,7 +492,7 @@ void CL_Record_f( void ) {
 	MSG_WriteLong (&buf, clc.serverCommandSequence );
 
 	// configstrings
-	for ( i = 0 ; i < MAX_CONFIGSTRINGS ; i++ ) {
+	for ( i = 0 ; i < MAX_CONFIGSTRINGS_EXTENDED ; i++ ) {
 		if ( !cl.gameState.stringOffsets[i] ) {
 			continue;
 		}
@@ -504,6 +506,11 @@ void CL_Record_f( void ) {
 				Info_SetValueForKey_Big( serverinfo, "jofents", JOFENTS_VALUE );
 			} else {
 				Info_RemoveKey_Big( serverinfo, "jofents" );
+			}
+			if ( clc.soundBits ) {
+				Info_SetValueForKey_Big( serverinfo, "jofcs", JOFCS_VALUE );
+			} else {
+				Info_RemoveKey_Big( serverinfo, "jofcs" );
 			}
 			s = serverinfo;
 		}
@@ -1617,7 +1624,7 @@ void CL_Configstrings_f( void ) {
 		return;
 	}
 
-	for ( i = 0 ; i < MAX_CONFIGSTRINGS ; i++ ) {
+	for ( i = 0 ; i < MAX_CONFIGSTRINGS_EXTENDED ; i++ ) {
 		ofs = cl.gameState.stringOffsets[ i ];
 		if ( !ofs ) {
 			continue;
@@ -1987,11 +1994,12 @@ void CL_InitDownloads(void) {
 
 /*
 =================
-Extended player slots (jof64) and entity numbers (jofents)
+Extended player slots (jof64), entity numbers (jofents) and configstrings (jofcs)
 
 A server with more than 32 player slots shows them only to a client that asks with
 jof64=1 in its connect packet, and the client has to keep that view until it connects
-again. Entity numbers above 1023 work the same way with jofents=2048. Only our own
+again. Entity numbers above 1023 work the same way with jofents=2048, and sounds and
+effects past the stock 256 and 64 with jofcs=2660. Only our own
 cgame has tables that big. A mod's cgame, or an older one, would overrun its tables,
 so we ask only when our cgame will be the one to run, and CL_InitCGame checks the
 cgame it did load before starting it.
@@ -2019,16 +2027,16 @@ static qboolean CL_ForeignCgameAhead( void ) {
 		Q_stricmp( gameDir, ETERNALJKGAME ) );
 }
 
-// Whether to ask for what the server's getinfo reply offered (jof64, jofents).
+// Whether to ask for what the server's getinfo reply offered (jof64, jofents, jofcs).
 static qboolean CL_WantsServerExtensions( void ) {
-	if ( !clc.serverOffersJof64 && !clc.serverOffersJofents ) {
-		return qfalse;	// no getinfo reply, or a server that offers neither
+	if ( !clc.serverOffersJof64 && !clc.serverOffersJofents && !clc.serverOffersJofcs ) {
+		return qfalse;	// no getinfo reply, or a server that offers none
 	}
 	if ( cl_jof64Refused && NET_CompareAdr( clc.serverAddress, cl_jof64RefusedAddress ) ) {
 		return qfalse;
 	}
 	if ( CL_ForeignCgameAhead() ) {
-		Com_DPrintf( "Not asking for more player slots or entities: the cgame is not EternalJK's\n" );
+		Com_DPrintf( "Not asking for more player slots, entities or sounds: the cgame is not EternalJK's\n" );
 		return qfalse;
 	}
 	return qtrue;
@@ -2190,6 +2198,12 @@ void CL_CheckForResend( void ) {
 		// and 11-bit entity numbers (CL_SetEntityBits). Added last, so a long userinfo
 		// can only lose these keys, never the challenge before them.
 		clc.askedJofents = qfalse;
+		clc.askedJofcs = qfalse;
+		if ( localserver ) {
+			// our own server is never asked for getinfo, and it ends when we leave it, so the
+			// cgame is checked now: CL_InitCGame could not join it again
+			clc.serverOffersJofcs = CL_NextCgameHasExtendedConfigstrings();
+		}
 		if ( CL_WantsServerExtensions() ) {
 			if ( clc.serverOffersJof64 ) {
 				Info_SetValueForKey( info, "jof64", "1" );
@@ -2197,6 +2211,10 @@ void CL_CheckForResend( void ) {
 			if ( clc.serverOffersJofents ) {
 				Info_SetValueForKey( info, "jofents", JOFENTS_VALUE );
 				clc.askedJofents = (qboolean)!strcmp( Info_ValueForKey( info, "jofents" ), JOFENTS_VALUE );
+			}
+			if ( clc.serverOffersJofcs ) {
+				Info_SetValueForKey( info, "jofcs", JOFCS_VALUE );
+				clc.askedJofcs = (qboolean)!strcmp( Info_ValueForKey( info, "jofcs" ), JOFCS_VALUE );
 			}
 		}
 
@@ -2767,6 +2785,7 @@ void CL_ConnectionlessPacket( netadr_t from, msg_t *msg ) {
 		// entity number width it took from our connect packet. The gamestate's
 		// serverinfo then confirms it (CL_SetEntityBits).
 		clc.entityBits = clc.askedJofents ? GENTITYNUM_BITS_EXTENDED : 0;
+		clc.soundBits = clc.askedJofcs ? SOUNDNUM_BITS_EXTENDED : 0;	// jofcs: the same
 		clc.lastPacketSentTime = -9999;		// send first packet immediately
 		CL_LoadProfileEvent(CL_LOAD_CONNECT_ACCEPTED);
 		return;
@@ -4721,6 +4740,7 @@ void CL_ServerInfoPacket( netadr_t from, msg_t *msg ) {
 		// for the connect packet: does it have more than 32 player slots or 1024 entities, and its mod
 		clc.serverOffersJof64 = (qboolean)( atoi( Info_ValueForKey( infoString, "jof64" ) ) == 1 );
 		clc.serverOffersJofents = (qboolean)!strcmp( Info_ValueForKey( infoString, "jofents" ), JOFENTS_VALUE );
+		clc.serverOffersJofcs = (qboolean)!strcmp( Info_ValueForKey( infoString, "jofcs" ), JOFCS_VALUE );
 		Q_strncpyz( clc.serverGame, Info_ValueForKey( infoString, "game" ), sizeof( clc.serverGame ) );
 	}
 

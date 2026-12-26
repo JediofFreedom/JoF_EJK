@@ -722,7 +722,7 @@ void CG_HandleNPCSounds(centity_t *cent)
 	//standard
 	if (cent->currentState.csSounds_Std)
 	{
-		const char *s = CG_ConfigString( CS_SOUNDS + cent->currentState.csSounds_Std );
+		const char *s = CG_ConfigString( BG_SoundConfigstring( cent->currentState.csSounds_Std ) );
 
 		if (s && s[0])
 		{
@@ -751,7 +751,7 @@ void CG_HandleNPCSounds(centity_t *cent)
 	//combat
 	if (cent->currentState.csSounds_Combat)
 	{
-		const char *s = CG_ConfigString( CS_SOUNDS + cent->currentState.csSounds_Combat );
+		const char *s = CG_ConfigString( BG_SoundConfigstring( cent->currentState.csSounds_Combat ) );
 
 		if (s && s[0])
 		{
@@ -780,7 +780,7 @@ void CG_HandleNPCSounds(centity_t *cent)
 	//extra
 	if (cent->currentState.csSounds_Extra)
 	{
-		const char *s = CG_ConfigString( CS_SOUNDS + cent->currentState.csSounds_Extra );
+		const char *s = CG_ConfigString( BG_SoundConfigstring( cent->currentState.csSounds_Extra ) );
 
 		if (s && s[0])
 		{
@@ -809,7 +809,7 @@ void CG_HandleNPCSounds(centity_t *cent)
 	//jedi
 	if (cent->currentState.csSounds_Jedi)
 	{
-		const char *s = CG_ConfigString( CS_SOUNDS + cent->currentState.csSounds_Jedi );
+		const char *s = CG_ConfigString( BG_SoundConfigstring( cent->currentState.csSounds_Jedi ) );
 
 		if (s && s[0])
 		{
@@ -1027,23 +1027,23 @@ static void CG_ConfigStringModified( void ) {
 		*/
 		//rww - removed and replaced with CS_G2BONES
 // Ghoul2 Insert end
-	} else if ( num >= CS_SOUNDS && num < CS_SOUNDS+MAX_SOUNDS ) {
+	} else if ( BG_ConfigstringSound( num ) != -1 ) {
 		if ( str[0] != '*' ) {	// player specific sounds don't register here
-			cgs.gameSounds[ num-CS_SOUNDS] = trap->S_RegisterSound( str );
+			cgs.gameSounds[ BG_ConfigstringSound( num ) ] = trap->S_RegisterSound( str );
 		}
 		else if (str[1] == '$')
 		{ //an NPC soundset
 			CG_PrecacheNPCSounds(str);
 		}
-	} else if ( num >= CS_EFFECTS && num < CS_EFFECTS+MAX_FX ) {
+	} else if ( BG_ConfigstringEffect( num ) != -1 ) {
 		if (str[0] == '*')
 		{ //it's a special global weather effect
 			CG_ParseWeatherEffect(str);
-			cgs.gameEffects[ num-CS_EFFECTS] = 0;
+			cgs.gameEffects[ BG_ConfigstringEffect( num ) ] = 0;
 		}
 		else
 		{
-			cgs.gameEffects[ num-CS_EFFECTS] = trap->FX_RegisterEffect( str );
+			cgs.gameEffects[ BG_ConfigstringEffect( num ) ] = trap->FX_RegisterEffect( str );
 		}
 	}
 	else if ( num >= CS_SIEGE_STATE && num < CS_SIEGE_STATE+1 )

@@ -847,7 +847,7 @@ void SV_SendClientSnapshot( client_t *client ) {
 	{ //rww - if this is the case then make sure there is an svc_setgame sent before this snap
 		int i = 0;
 
-		MSG_Init (&msg, msg_buf, sizeof(msg_buf));
+		MSG_Init (&msg, msg_buf, SV_MaxMessageLength( client ));
 
 		//have to include this for each message.
 		MSG_WriteLong( &msg, client->lastClientCommand );
@@ -907,8 +907,9 @@ void SV_SendClientSnapshot( client_t *client ) {
 		return;
 	}
 
-	MSG_Init (&msg, msg_buf, sizeof(msg_buf));
+	MSG_Init (&msg, msg_buf, SV_MaxMessageLength( client ));
 	msg.allowoverflow = qtrue;
+	SV_SetMessageFormat( client, &msg );
 
 	// NOTE, MRE: all server->client messages now acknowledge
 	// let the client know which reliable clientCommands we have received

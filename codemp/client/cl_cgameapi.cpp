@@ -48,6 +48,20 @@ qboolean CL_CgameHasExtendedEntities( void ) {
 	return (qboolean)( cgvm && cgvm->dllHandle && Sys_LoadFunction( cgvm->dllHandle, "JoF_ExtendedEntities" ) );
 }
 
+qboolean CL_CgameHasExtendedConfigstrings( void ) {
+	return (qboolean)( cgvm && cgvm->dllHandle && Sys_LoadFunction( cgvm->dllHandle, "JoF_ExtendedConfigstrings" ) );
+}
+
+qboolean CL_NextCgameHasExtendedConfigstrings( void ) {
+	if ( cgvm ) {
+		return CL_CgameHasExtendedConfigstrings();
+	}
+	cgvm = VM_Create( VM_CGAME );
+	const qboolean extended = CL_CgameHasExtendedConfigstrings();
+	CL_FreeUnstartedCGame();
+	return extended;
+}
+
 //
 // cgame vmMain calls
 //
@@ -365,8 +379,10 @@ static void CL_GetGlconfig( glconfig_t *glconfig ) {
 }
 
 // A cgame built with the stock gamestate (legacy modules, other mods) gets the
-// configstrings that fit its 16000 characters, packed again; the rest read empty.
-static void CL_GetGameState( gameState_t *gs ) {
+// stock configstrings that fit its 16000 characters, packed again; the rest read empty.
+// One built with gameStateExtended_t gets those that fit its 49152.
+template<typename T>
+static void CL_PackGameState( T *gs ) {
 	Com_Memset( gs, 0, sizeof( *gs ) );
 	gs->dataCount = 1;	// a 0 at the beginning for empty configstrings
 	for ( int i = 0; i < MAX_CONFIGSTRINGS; i++ ) {
@@ -376,7 +392,7 @@ static void CL_GetGameState( gameState_t *gs ) {
 		}
 		const char *s = cl.gameState.stringData + offset;
 		const int len = strlen( s );
-		if ( !len || gs->dataCount + len + 1 > MAX_GAMESTATE_CHARS ) {
+		if ( !len || gs->dataCount + len + 1 > (int)sizeof( gs->stringData ) ) {
 			continue;
 		}
 		gs->stringOffsets[i] = gs->dataCount;
@@ -385,7 +401,15 @@ static void CL_GetGameState( gameState_t *gs ) {
 	}
 }
 
+static void CL_GetGameState( gameState_t *gs ) {
+	CL_PackGameState( gs );
+}
+
 static void CL_GetGameStateExtended( gameStateExtended_t *gs ) {
+	CL_PackGameState( gs );
+}
+
+static void CL_GetGameStateWide( gameStateWide_t *gs ) {
 	*gs = cl.gameState;
 }
 
@@ -2000,6 +2024,8 @@ void CL_BindCGame( void ) {
 		cgi.SJK_DrawGif							= CL_SJK_DrawGif;
 		cgi.GetGameStateExtended				= CL_GetGameStateExtended;
 		Cvar_Get( "cl_gameStateExtended", "1", CVAR_ROM, "The cgame can read the whole gamestate (GetGameStateExtended), past the stock 16000 characters" );
+		cgi.GetGameStateWide					= CL_GetGameStateWide;
+		Cvar_Get( "cl_gameStateWide", "1", CVAR_ROM, "The cgame can read the configstrings past the stock 1700 (GetGameStateWide)" );
 		Cvar_Get( "cl_sjkChatSink", "1", CVAR_ROM, "SJK chat into the chat box supported by this client (0 = none)" );
 		Cvar_Get( "cl_sjkChatGifDraw", "1", CVAR_ROM, "SJK chat lines carry their GIF and the cgame can draw it (0 = no)" );
 

@@ -1087,8 +1087,8 @@ static void CG_RegisterSounds( void ) {
 		}
 	}
 
-	for ( i = 1 ; i < MAX_SOUNDS ; i++ ) {
-		soundName = CG_ConfigString( CS_SOUNDS+i );
+	for ( i = 1 ; i < MAX_SOUNDS_EXTENDED ; i++ ) {
+		soundName = CG_ConfigString( BG_SoundConfigstring( i ) );
 		if ( !soundName[0] ) {
 			break;
 		}
@@ -1104,8 +1104,8 @@ static void CG_RegisterSounds( void ) {
 
 	}
 
-	for ( i = 1 ; i < MAX_FX ; i++ ) {
-		soundName = CG_ConfigString( CS_EFFECTS+i );
+	for ( i = 1 ; i < MAX_FX_EXTENDED ; i++ ) {
+		soundName = CG_ConfigString( BG_EffectConfigstring( i ) );
 		if ( !soundName[0] ) {
 			break;
 		}
@@ -2036,7 +2036,7 @@ CG_ConfigString
 =================
 */
 const char *CG_ConfigString( int index ) {
-	if ( index < 0 || index >= MAX_CONFIGSTRINGS ) {
+	if ( index < 0 || index >= MAX_CONFIGSTRINGS_EXTENDED ) {
 		trap->Error( ERR_DROP, "CG_ConfigString: bad index: %i", index );
 	}
 	return cgs.gameState.stringData + cgs.gameState.stringOffsets[ index ];
@@ -2046,15 +2046,23 @@ const char *CG_ConfigString( int index ) {
 =================
 CG_GetGameState
 
-The whole gamestate from an engine that has GetGameStateExtended, else the stock
-16000-character one.
+The whole gamestate from an engine that has GetGameStateWide, its stock configstrings
+from one that has GetGameStateExtended, else the stock 16000-character one.
 =================
 */
 void CG_GetGameState( void ) {
 	static gameState_t stock;
+	static gameStateExtended_t extended;
 
+	if ( cgs.gameStateWide ) {
+		trap->GetGameStateWide( &cgs.gameState );
+		return;
+	}
 	if ( cgs.gameStateExtended ) {
-		trap->GetGameStateExtended( &cgs.gameState );
+		trap->GetGameStateExtended( &extended );
+		memcpy( cgs.gameState.stringOffsets, extended.stringOffsets, sizeof( extended.stringOffsets ) );
+		memcpy( cgs.gameState.stringData, extended.stringData, sizeof( extended.stringData ) );
+		cgs.gameState.dataCount = extended.dataCount;
 		return;
 	}
 	trap->GetGameState( &stock );
@@ -3408,6 +3416,8 @@ Ghoul2 Insert End
 		char extended[8];
 		trap->Cvar_VariableStringBuffer( "cl_gameStateExtended", extended, sizeof( extended ) );
 		cgs.gameStateExtended = (qboolean)( atoi( extended ) && trap->GetGameStateExtended );
+		trap->Cvar_VariableStringBuffer( "cl_gameStateWide", extended, sizeof( extended ) );
+		cgs.gameStateWide = (qboolean)( atoi( extended ) && trap->GetGameStateWide );
 	}
 	CG_GetGameState();
 
@@ -3973,6 +3983,20 @@ tables take the entity numbers up to 2046 of a jofents connection. Returns their
 Q_EXPORT int QDECL JoF_ExtendedEntities( void );
 Q_EXPORT int QDECL JoF_ExtendedEntities( void ) {
 	return MAX_GENTITIES_EXTENDED;
+}
+
+/*
+============
+JoF_ExtendedConfigstrings
+
+Exported so the engine can tell, before it starts this cgame, that it has tables for the
+sounds and effects past the stock ones of a jofcs connection. Returns how many
+configstrings it reads.
+============
+*/
+Q_EXPORT int QDECL JoF_ExtendedConfigstrings( void );
+Q_EXPORT int QDECL JoF_ExtendedConfigstrings( void ) {
+	return MAX_CONFIGSTRINGS_EXTENDED;
 }
 
 /*

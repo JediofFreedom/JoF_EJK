@@ -1016,6 +1016,17 @@ Ghoul2 Insert End
 
 #define	MAX_CONFIGSTRINGS	1700 //this is getting pretty high. Try not to raise it anymore than it already is.
 
+// JoF "jofcs": a server that offers it, to a client that asks for it, sends configstrings past
+// MAX_CONFIGSTRINGS and sound and effect numbers in 10 bits. The stock configstrings keep their
+// places: sounds 256-1023 and effects 64-255 come after them (CS_SOUNDS_EXTENDED in bg_public.h).
+// Any other client gets the stock ones only, and no sound or effect for the numbers it can't have.
+#define	MAX_SOUNDS_EXTENDED			1024
+#define	MAX_FX_EXTENDED				256
+#define	MAX_CONFIGSTRINGS_EXTENDED	(MAX_CONFIGSTRINGS + (MAX_SOUNDS_EXTENDED - MAX_SOUNDS) + (MAX_FX_EXTENDED - MAX_FX))
+#define	SOUNDNUM_BITS				8
+#define	SOUNDNUM_BITS_EXTENDED		10
+#define	JOFCS_VALUE					"2660"	// MAX_CONFIGSTRINGS_EXTENDED: the jofcs key's value, in getinfo, userinfo and serverinfo
+
 // these are the only configstrings that the system reserves, all the
 // other ones are strictly for servergame to clientgame communication
 #define	CS_SERVERINFO		0		// an info string with all the serverinfo cvars
@@ -1039,6 +1050,15 @@ typedef struct gameStateExtended_s {
 	char		stringData[MAX_GAMESTATE_CHARS_EXTENDED];
 	int			dataCount;
 } gameStateExtended_t;
+
+// The same with the configstrings of a jofcs connection. The two above keep their layout
+// for the cgames built with them.
+#define	MAX_GAMESTATE_CHARS_WIDE	98304
+typedef struct gameStateWide_s {
+	int			stringOffsets[MAX_CONFIGSTRINGS_EXTENDED];
+	char		stringData[MAX_GAMESTATE_CHARS_WIDE];
+	int			dataCount;
+} gameStateWide_t;
 
 
 //=========================================================

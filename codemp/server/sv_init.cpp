@@ -32,6 +32,48 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 /*
 ===============
+SV_ClientConfigstring
+
+A configstring as this client gets it: none past MAX_CONFIGSTRINGS unless it asked for them
+(jofcs), and a serverinfo that tells it whether it has them.
+===============
+*/
+const char *SV_ClientConfigstring( const client_t *client, int index )
+{
+	static char	serverinfo[BIG_INFO_STRING];
+
+	if ( index >= MAX_CONFIGSTRINGS && !client->extendedConfigstrings ) {
+		return "";
+	}
+	if ( index == CS_SERVERINFO && client->extendedConfigstrings ) {
+		Q_strncpyz( serverinfo, sv.configstrings[index], sizeof( serverinfo ) );
+		Info_SetValueForKey_Big( serverinfo, "jofcs", JOFCS_VALUE );
+		return serverinfo;
+	}
+	return sv.configstrings[index];
+}
+
+/*
+===============
+SV_SetMessageFormat
+
+How this client reads the sound and effect numbers in a gamestate or snapshot (jofcs)
+===============
+*/
+void SV_SetMessageFormat( const client_t *client, msg_t *msg )
+{
+	msg->soundBits = client->extendedConfigstrings ? SOUNDNUM_BITS_EXTENDED : 0;
+	msg->extendedSounds = sv.extendedConfigstrings;
+}
+
+// The longest message this client has room for
+int SV_MaxMessageLength( const client_t *client )
+{
+	return client->extendedConfigstrings ? MAX_MSGLEN : MAX_MSGLEN_CLASSIC;
+}
+
+/*
+===============
 SV_SendConfigstring
 
 Creates and sends the server command necessary to update the CS index for the
@@ -43,7 +85,12 @@ static void SV_SendConfigstring(client_t *client, int index)
 	int maxChunkSize = MAX_STRING_CHARS - 24;
 	int len;
 
-	len = strlen(sv.configstrings[index]);
+	if ( index >= MAX_CONFIGSTRINGS && !client->extendedConfigstrings ) {
+		return;
+	}
+
+	const char *configstring = SV_ClientConfigstring( client, index );
+	len = strlen(configstring);
 
 	if( len >= maxChunkSize ) {
 		int		sent = 0;
@@ -61,7 +108,7 @@ static void SV_SendConfigstring(client_t *client, int index)
 			else {
 				cmd = "bcs1";
 			}
-			Q_strncpyz( buf, &sv.configstrings[index][sent],
+			Q_strncpyz( buf, &configstring[sent],
 				maxChunkSize );
 
 			SV_SendServerCommand( client, "%s %i \"%s\"\n", cmd,
@@ -73,7 +120,7 @@ static void SV_SendConfigstring(client_t *client, int index)
 	} else {
 		// standard cs, just send it
 		SV_SendServerCommand( client, "cs %i \"%s\"\n", index,
-			sv.configstrings[index] );
+			configstring );
 	}
 }
 
@@ -89,7 +136,7 @@ void SV_UpdateConfigstrings(client_t *client)
 {
 	int index;
 
-	for( index = 0; index < MAX_CONFIGSTRINGS; index++ ) {
+	for( index = 0; index < MAX_CONFIGSTRINGS_EXTENDED; index++ ) {
 		// if the CS hasn't changed since we went to CS_PRIMED, ignore
 		if(!client->csUpdated[index])
 			continue;
@@ -114,7 +161,7 @@ void SV_SetConfigstring (int index, const char *val) {
 	int		i;
 	client_t	*client;
 
-	if ( index < 0 || index >= MAX_CONFIGSTRINGS ) {
+	if ( index < 0 || index >= MAX_CONFIGSTRINGS_EXTENDED ) {
 		Com_Error (ERR_DROP, "SV_SetConfigstring: bad index %i\n", index);
 	}
 
@@ -130,6 +177,9 @@ void SV_SetConfigstring (int index, const char *val) {
 	// change the string in sv
 	Z_Free( sv.configstrings[index] );
 	sv.configstrings[index] = CopyString( val );
+	if ( index >= MAX_CONFIGSTRINGS ) {
+		sv.extendedConfigstrings = qtrue;
+	}
 
 	// send it to all the clients if we aren't
 	// spawning a new server
@@ -162,7 +212,7 @@ void SV_GetConfigstring( int index, char *buffer, int bufferSize ) {
 	if ( bufferSize < 1 ) {
 		Com_Error( ERR_DROP, "SV_GetConfigstring: bufferSize == %i", bufferSize );
 	}
-	if ( index < 0 || index >= MAX_CONFIGSTRINGS ) {
+	if ( index < 0 || index >= MAX_CONFIGSTRINGS_EXTENDED ) {
 		Com_Error (ERR_DROP, "SV_GetConfigstring: bad index %i\n", index);
 	}
 	if ( !sv.configstrings[index] ) {
@@ -379,7 +429,7 @@ SV_ClearServer
 void SV_ClearServer(void) {
 	int i;
 
-	for ( i = 0 ; i < MAX_CONFIGSTRINGS ; i++ ) {
+	for ( i = 0 ; i < MAX_CONFIGSTRINGS_EXTENDED ; i++ ) {
 		if ( sv.configstrings[i] ) {
 			Z_Free( sv.configstrings[i] );
 		}
@@ -575,7 +625,7 @@ Ghoul2 Insert End
 
 	// wipe the entire per-level structure
 	SV_ClearServer();
-	for ( i = 0 ; i < MAX_CONFIGSTRINGS ; i++ ) {
+	for ( i = 0 ; i < MAX_CONFIGSTRINGS_EXTENDED ; i++ ) {
 		sv.configstrings[i] = CopyString("");
 	}
 
@@ -1012,6 +1062,8 @@ void SV_Init (void) {
 	sv_showloss = Cvar_Get ("sv_showloss", "0", 0);
 	sv_padPackets = Cvar_Get ("sv_padPackets", "0", 0);
 	sv_killserver = Cvar_Get ("sv_killserver", "0", 0);
+	// the game module may only use as many as the engine it runs in has (jofcs)
+	Cvar_Get ("sv_maxConfigstrings", JOFCS_VALUE, CVAR_ROM, "Configstrings this server has room for" );
 	sv_mapChecksum = Cvar_Get ("sv_mapChecksum", "", CVAR_ROM);
 	sv_lanForceRate = Cvar_Get ("sv_lanForceRate", "0", CVAR_ARCHIVE_ND );
 
