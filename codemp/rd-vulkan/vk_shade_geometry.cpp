@@ -758,7 +758,9 @@ void vk_create_vertex_buffer( VkDeviceSize size )
 	Com_Memset(&vb_memory_requirements, 0, sizeof(vb_memory_requirements));
 
 	for (i = 0; i < NUM_COMMAND_BUFFERS; i++) {
-		desc.size = size;
+		// RB_TransformBones reserves only the bones a model has, but the descriptor always
+		// covers MAX_GPU_BONES: keep that range inside the buffer for the last reservation.
+		desc.size = size + sizeof(vkUniformBones_t);
 		desc.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
 		VK_CREATE_BUFFER(vk.device, &desc, &vk.tess[i].vertex_buffer, "vertex_buffer");
 

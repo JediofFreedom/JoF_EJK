@@ -93,8 +93,9 @@ STRUCT(
 , vkEntityMatrix_t)
 
 // bones
+#define MAX_GPU_BONES 256 // 12 KiB, below the 16 KiB Vulkan UBO minimum
 STRUCT(
-    MAT3X4( boneMatrices[72] )
+    MAT3X4( boneMatrices[MAX_GPU_BONES] )
 , vkUniformBones_t)
 
 // camera
