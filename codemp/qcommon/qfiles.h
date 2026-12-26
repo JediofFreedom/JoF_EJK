@@ -352,7 +352,8 @@ typedef struct {
 //=============================================================================
 
 typedef struct lump_s {
-	int		fileofs, filelen;
+	uint32_t	fileofs;		// a map file can be up to 4 GB
+	int			filelen;		// one part of it up to 2 GB
 } lump_t;
 
 #define	LUMP_ENTITIES		0

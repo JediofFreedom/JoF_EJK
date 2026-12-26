@@ -155,13 +155,13 @@ static void mdfour_tail(byte *in, int n)
 	}
 }
 
-static void mdfour_update(mdfour_ctx *md, byte *in, int n)
+static void mdfour_update(mdfour_ctx *md, byte *in, size_t n)
 {
 	uint32_t M[16];
 
 	m = md;
 
-	if (n == 0) mdfour_tail(in, n);
+	if (n == 0) mdfour_tail(in, 0);
 
 	while (n >= 64) {
 		copy64(M, in);
@@ -171,7 +171,7 @@ static void mdfour_update(mdfour_ctx *md, byte *in, int n)
 		m->totalN += 64;
 	}
 
-	mdfour_tail(in, n);
+	mdfour_tail(in, (int)n);
 }
 
 
@@ -185,7 +185,7 @@ static void mdfour_result(mdfour_ctx *md, byte *out)
 	copy4(out+12, m->D);
 }
 
-static void mdfour(byte *out, byte *in, int n)
+static void mdfour(byte *out, byte *in, size_t n)
 {
 	mdfour_ctx md;
 	mdfour_begin(&md);
@@ -195,7 +195,7 @@ static void mdfour(byte *out, byte *in, int n)
 
 //===================================================================
 
-uint32_t Com_BlockChecksum (const void *buffer, int length)
+uint32_t Com_BlockChecksum (const void *buffer, size_t length)
 {
 	int				digest[4];
 	uint32_t	val;
