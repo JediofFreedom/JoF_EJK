@@ -62,8 +62,8 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 
 #include "game/teams.h" //npc team stuff
 
-#define MAX_WORLD_COORD		( 64 * 1024 )
-#define MIN_WORLD_COORD		( -64 * 1024 )
+#define MAX_WORLD_COORD		( 128 * 1024 )
+#define MIN_WORLD_COORD		( -128 * 1024 )
 #define WORLD_SIZE			( MAX_WORLD_COORD - MIN_WORLD_COORD )
 
 //Pointer safety utilities
