@@ -19,6 +19,7 @@ static const char *vk_result_string(VkResult) {return "injected";}
 #define VK_SET_OBJECT_NAME(...)
 static const char *va(const char *,...){return "fixture";}
 static void Com_Memset(void *dst,int value,size_t count){std::memset(dst,value,count);}
+struct vkUniformBones_t {float boneMatrices[256][3][4];}; // shaders/glsl/global.h
 struct vk_storage_buffer_t {VkBuffer buffer;VkDeviceMemory memory;VkDescriptorSet descriptor;byte *buffer_ptr;};
 struct command_t {
     VkDescriptorSet uniform_descriptor;
