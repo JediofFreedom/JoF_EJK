@@ -304,11 +304,11 @@ void CL_ConfigstringModified( void ) {
 	char		*old, *s;
 	int			i, index;
 	char		*dup;
-	static gameStateExtended_t	oldGs;	// too big for the stack
+	static gameStateWide_t	oldGs;	// too big for the stack
 	int			len;
 
 	index = atoi( Cmd_Argv(1) );
-	if ( index < 0 || index >= MAX_CONFIGSTRINGS ) {
+	if ( index < 0 || index >= MAX_CONFIGSTRINGS_EXTENDED ) {
 		Com_Error( ERR_DROP, "CL_ConfigstringModified: bad index %i", index );
 	}
 	// get everything after "cs <num>"
@@ -327,7 +327,7 @@ void CL_ConfigstringModified( void ) {
 	// leave the first 0 for uninitialized strings
 	cl.gameState.dataCount = 1;
 
-	for ( i = 0 ; i < MAX_CONFIGSTRINGS ; i++ ) {
+	for ( i = 0 ; i < MAX_CONFIGSTRINGS_EXTENDED ; i++ ) {
 		if ( i == index ) {
 			dup = s;
 		} else {
@@ -339,7 +339,7 @@ void CL_ConfigstringModified( void ) {
 
 		len = strlen( dup );
 
-		if ( len + 1 + cl.gameState.dataCount > MAX_GAMESTATE_CHARS_EXTENDED ) {
+		if ( len + 1 + cl.gameState.dataCount > MAX_GAMESTATE_CHARS_WIDE ) {
 			Com_Error( ERR_DROP, "MAX_GAMESTATE_CHARS exceeded" );
 		}
 
@@ -749,7 +749,7 @@ void CL_InitCGame( void ) {
 	CL_BindCGame();
 
 	// The server shows us more than 32 player slots (jof64), or entity numbers above
-	// 1023 (jofents), which only our cgame has tables for. CL_WantsServerExtensions
+	// 1023 (jofents), or more sounds and effects (jofcs), which only our cgame has tables for. CL_WantsServerExtensions
 	// asks for them only when it will run, but a pure server or a download can still
 	// bring another one: join again without asking, before the map loads (CL_Frame
 	// sends the reconnect). A demo cannot be joined again. The cgame is unloaded
@@ -757,9 +757,11 @@ void CL_InitCGame( void ) {
 	{
 		const qboolean slotsUnsupported = (qboolean)( CL_ClientSlots() > MAX_CLIENTS && !CL_CgameHasClientSlots() );
 		const qboolean entitiesUnsupported = (qboolean)( clc.entityBits && !CL_CgameHasExtendedEntities() );
+		const qboolean soundsUnsupported = (qboolean)( clc.soundBits && !CL_CgameHasExtendedConfigstrings() );
 
-		if ( slotsUnsupported || entitiesUnsupported ) {
-			const char *what = slotsUnsupported ? "more than 32 player slots" : "entity numbers above 1023";
+		if ( slotsUnsupported || entitiesUnsupported || soundsUnsupported ) {
+			const char *what = slotsUnsupported ? "more than 32 player slots" :
+				entitiesUnsupported ? "entity numbers above 1023" : "more sounds and effects";
 			const qboolean rejoin = (qboolean)( !clc.demoplaying && CL_RefuseExtendedSlots() );
 
 			CL_FreeUnstartedCGame();

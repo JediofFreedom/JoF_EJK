@@ -798,12 +798,89 @@ typedef struct netField_s {
 // The value is no valid bit count, so a path that skips MSG_FieldBits fails in MSG_WriteBits.
 #define	ENTITYNUM_FIELD_BITS	1000
 
+// The same for entries that carry a sound or effect number: SOUNDNUM_BITS, or
+// SOUNDNUM_BITS_EXTENDED on a jofcs connection.
+#define	SOUNDNUM_FIELD_BITS		1001
+
+// Player state fields that carry a sound number in 16 bits on every connection. They have room
+// for the numbers past the stock ones, which a connection without them must not be sent.
+#define	SOUNDNUM_FIELD_BITS_16	1002
+#define	SOUNDNUM_FIELD_BITS_S16	1003
+
 int MSG_EntityBits( const msg_t *msg ) {
 	return msg->entityBits ? msg->entityBits : GENTITYNUM_BITS;
 }
 
 static inline int MSG_FieldBits( const msg_t *msg, const netField_t *field ) {
+	if ( field->bits == SOUNDNUM_FIELD_BITS ) {
+		return msg->soundBits ? msg->soundBits : SOUNDNUM_BITS;
+	}
+	if ( field->bits == SOUNDNUM_FIELD_BITS_16 ) {
+		return 16;
+	}
+	if ( field->bits == SOUNDNUM_FIELD_BITS_S16 ) {
+		return -16;
+	}
 	return field->bits == ENTITYNUM_FIELD_BITS ? MSG_EntityBits( msg ) : field->bits;
+}
+
+// The value to write for an integer field. A number past the stock sounds and effects goes
+// out whole on a jofcs connection and as 0 (none) on any other, where its low 8 bits would
+// name a different one. On a map without such numbers the fields carry the low 8 bits they
+// always did, on every connection.
+static inline int MSG_FieldValue( const msg_t *msg, const netField_t *field, int value ) {
+	if ( field->bits < SOUNDNUM_FIELD_BITS || !( value & ~( ( 1 << SOUNDNUM_BITS ) - 1 ) ) ) {
+		return value;
+	}
+	if ( msg->extendedSounds && value > 0 && value < ( 1 << SOUNDNUM_BITS_EXTENDED ) ) {
+		return msg->soundBits ? value : 0;
+	}
+	if ( field->bits != SOUNDNUM_FIELD_BITS || !msg->soundBits ) {
+		return value;
+	}
+	return value & ( ( 1 << SOUNDNUM_BITS ) - 1 );
+}
+
+/*
+==================
+Effect numbers for a connection without jofcs
+
+MSG_FieldValue only catches numbers that need more than 8 bits. The effects past the stock
+ones start at 64, and a client without jofcs looks them up in a table of MAX_FX without
+checking. What names an effect depends on the entity, so these go by its type and event.
+==================
+*/
+static inline qboolean MSG_RemovesExtendedEffects( const msg_t *msg ) {
+	return (qboolean)( msg->extendedSounds && !msg->soundBits );
+}
+
+static inline void MSG_RemoveExtendedEffect( int *effect ) {
+	if ( *effect >= MAX_FX ) {
+		*effect = 0;	// none
+	}
+}
+
+static inline qboolean MSG_IsEffectEvent( int event ) {
+	event &= ~EV_EVENT_BITS;
+	return (qboolean)( event == EV_PLAY_EFFECT_ID || event == EV_PLAY_PORTAL_EFFECT_ID );
+}
+
+static void MSG_RemoveExtendedEffects( entityState_t *s ) {
+	const int event = ( s->eType > ET_EVENTS ? s->eType - ET_EVENTS : s->event ) & ~EV_EVENT_BITS;
+
+	if ( s->eType == ET_FX ) {
+		MSG_RemoveExtendedEffect( &s->modelindex );
+	}
+	if ( MSG_IsEffectEvent( event ) ) {
+		MSG_RemoveExtendedEffect( &s->eventParm );
+	}
+	// a missile's own trail and impact effects; a vehicle's has a vehicle weapon number for the first
+	if ( s->eType == ET_MISSILE && s->weapon != WP_SABER && !( s->eFlags & EF_JETPACK_ACTIVE ) ) {
+		MSG_RemoveExtendedEffect( &s->otherEntityNum2 );
+	}
+	if ( s->eType == ET_MISSILE || event == EV_MISSILE_HIT || event == EV_MISSILE_MISS || event == EV_MISSILE_MISS_METAL ) {
+		MSG_RemoveExtendedEffect( &s->emplacedOwner );
+	}
 }
 
 // using the stringizing operator to save typing...
@@ -872,7 +949,7 @@ netField_t	entityStateFields[] =
 { NETF(owner), ENTITYNUM_FIELD_BITS },
 { NETF(modelindex2), 8 },
 // why was this changed from 0 to 8 ?
-{ NETF(eventParm), 8 },
+{ NETF(eventParm), SOUNDNUM_FIELD_BITS },
 // unknown about size?
 { NETF(saberMove), 8 },
 { NETF(apos.trDelta[1]), 0 },
@@ -895,7 +972,7 @@ netField_t	entityStateFields[] =
 //		return;
 //	}
 { NETF(modelGhoul2), 8 },
-{ NETF(loopSound), 8 },
+{ NETF(loopSound), SOUNDNUM_FIELD_BITS },
 { NETF(origin2[0]), 0 },
 // multiple purpose bit flag
 { NETF(shouldtarget), 1 },
@@ -934,7 +1011,7 @@ netField_t	entityStateFields[] =
 { NETF(soundSetIndex), 8 }, //rww - if MAX_AMBIENT_SETS is changed from 256, REMEMBER TO CHANGE THIS
 // looks like this can be reduced to 4? (ship parts = 4, people parts = 2)
 { NETF(brokenLimbs), 8 }, //up to 8 limbs at once (not that that many are used)
-{ NETF(csSounds_Std), 8 }, //soundindex must be 8 unless max sounds is changed
+{ NETF(csSounds_Std), SOUNDNUM_FIELD_BITS },
 // used extensively
 { NETF(saberInFlight), 1 },
 { NETF(angles2[0]), 0 },
@@ -970,9 +1047,9 @@ netField_t	entityStateFields[] =
 // used only in one spot for seige
 { NETF(boltToPlayer), 6 },
 { NETF(npcSaber2), 9 },
-{ NETF(csSounds_Combat), 8 },
-{ NETF(csSounds_Extra), 8 },
-{ NETF(csSounds_Jedi), 8 },
+{ NETF(csSounds_Combat), SOUNDNUM_FIELD_BITS },
+{ NETF(csSounds_Extra), SOUNDNUM_FIELD_BITS },
+{ NETF(csSounds_Jedi), SOUNDNUM_FIELD_BITS },
 // used only for surfaces on NPCs
 { NETF(surfacesOn), 32 }, //allow up to 32 surfaces in the bitflag
 { NETF(boneIndex2), 6 },
@@ -1051,6 +1128,16 @@ void MSG_WriteDeltaEntity( msg_t *msg, struct entityState_s *from, struct entity
 		Com_Error (ERR_FATAL, "MSG_WriteDeltaEntity: Bad entity number: %i", to->number );
 	}
 
+	entityState_t	stockFrom, stockTo;
+	if ( MSG_RemovesExtendedEffects( msg ) ) {
+		stockFrom = *from;
+		stockTo = *to;
+		MSG_RemoveExtendedEffects( &stockFrom );
+		MSG_RemoveExtendedEffects( &stockTo );
+		from = &stockFrom;
+		to = &stockTo;
+	}
+
 	lc = 0;
 	// build the change vector as bytes so it is endian independent
 	for ( i = 0, field = entityStateFields ; i < numFields ; i++, field++ ) {
@@ -1117,12 +1204,13 @@ void MSG_WriteDeltaEntity( msg_t *msg, struct entityState_s *from, struct entity
 				}
 			}
 		} else {
-			if (*toF == 0) {
+			const int value = MSG_FieldValue( msg, field, *toF );
+			if (value == 0) {
 				MSG_WriteBits( msg, 0, 1 );
 			} else {
 				MSG_WriteBits( msg, 1, 1 );
 				// integer
-				MSG_WriteBits( msg, *toF, MSG_FieldBits( msg, field ) );
+				MSG_WriteBits( msg, value, MSG_FieldBits( msg, field ) );
 			}
 		}
 	}
@@ -1344,12 +1432,12 @@ netField_t	playerStateFields[] =
 { PSF(damageYaw), 8 },
 { PSF(damageCount), 8 },
 { PSF(inAirAnim), 1 }, //just transmit it for the sake of knowing right when on the client to play a land anim, it's only 1 bit
-{ PSF(eventParms[1]), 8 },
+{ PSF(eventParms[1]), SOUNDNUM_FIELD_BITS },
 { PSF(fd.forceSide), 2 }, //so we know if we should apply greyed out shaders to dark/light force enlightenment
 { PSF(saberAttackChainCount), 4 },
 { PSF(pm_type), 8 },
-{ PSF(externalEventParm), 8 },
-{ PSF(eventParms[0]), -16 },
+{ PSF(externalEventParm), SOUNDNUM_FIELD_BITS },
+{ PSF(eventParms[0]), SOUNDNUM_FIELD_BITS_S16 },
 { PSF(lookTarget), ENTITYNUM_FIELD_BITS },
 //{ PSF(vehOrientation[0]), 0 },
 { PSF(weaponChargeSubtractTime), 32 }, //? really need 32 bits??
@@ -1365,7 +1453,7 @@ netField_t	playerStateFields[] =
 { PSF(activeForcePass), 6 },
 { PSF(electrifyTime), 32 },
 { PSF(fd.forceJumpZStart), 0 },
-{ PSF(loopSound), 16 }, //rwwFIXMEFIXME: max sounds is 256, doesn't this only need to be 8?
+{ PSF(loopSound), SOUNDNUM_FIELD_BITS_16 }, //rwwFIXMEFIXME: max sounds is 256, doesn't this only need to be 8?
 { PSF(hasLookTarget), 1 },
 { PSF(saberBlocked), 8 },
 { PSF(damageType), 2 },
@@ -1464,10 +1552,10 @@ netField_t	pilotPlayerStateFields[] =
 { PSF(delta_angles[2]), 16 },
 { PSF(viewangles[2]), 0 },
 { PSF(externalEvent), 10 },
-{ PSF(eventParms[1]), 8 },
+{ PSF(eventParms[1]), SOUNDNUM_FIELD_BITS },
 { PSF(pm_type), 8 },
-{ PSF(externalEventParm), 8 },
-{ PSF(eventParms[0]), -16 },
+{ PSF(externalEventParm), SOUNDNUM_FIELD_BITS },
+{ PSF(eventParms[0]), SOUNDNUM_FIELD_BITS_S16 },
 { PSF(weaponChargeSubtractTime), 32 }, //? really need 32 bits??
 { PSF(weaponChargeTime), 32 }, //? really need 32 bits??
 { PSF(rocketTargetTime), 32 },
@@ -1540,7 +1628,7 @@ netField_t	pilotPlayerStateFields[] =
 { PSF(activeForcePass), 6 },
 { PSF(electrifyTime), 32 },
 { PSF(damageType), 2 },
-{ PSF(loopSound), 16 }, //rwwFIXMEFIXME: max sounds is 256, doesn't this only need to be 8?
+{ PSF(loopSound), SOUNDNUM_FIELD_BITS_16 }, //rwwFIXMEFIXME: max sounds is 256, doesn't this only need to be 8?
 { PSF(hasLookTarget), 1 },
 { PSF(saberBlocked), 8 },
 { PSF(forceHandExtend), 8 },
@@ -1644,10 +1732,10 @@ netField_t	vehPlayerStateFields[] =
 { PSF(delta_angles[2]), 16 },
 { PSF(viewangles[2]), 0 },
 { PSF(externalEvent), 10 },
-{ PSF(eventParms[1]), 8 },
+{ PSF(eventParms[1]), SOUNDNUM_FIELD_BITS },
 { PSF(pm_type), 8 },
-{ PSF(externalEventParm), 8 },
-{ PSF(eventParms[0]), -16 },
+{ PSF(externalEventParm), SOUNDNUM_FIELD_BITS },
+{ PSF(eventParms[0]), SOUNDNUM_FIELD_BITS_S16 },
 { PSF(vehOrientation[0]), 0 },
 { PSF(vehOrientation[1]), 0 },
 { PSF(moveDir[1]), 0 },
@@ -1658,7 +1746,7 @@ netField_t	vehPlayerStateFields[] =
 //{ PSF(activeForcePass), 6 },//actually, you only need to know this for other vehicles, not your own
 { PSF(electrifyTime), 32 },
 //{ PSF(fd.forceJumpZStart), 0 },//set on rider by vehicle, but not used by vehicle
-{ PSF(loopSound), 16 }, //rwwFIXMEFIXME: max sounds is 256, doesn't this only need to be 8?
+{ PSF(loopSound), SOUNDNUM_FIELD_BITS_16 }, //rwwFIXMEFIXME: max sounds is 256, doesn't this only need to be 8?
 { PSF(rocketLockTime), 32 },
 { PSF(m_iVehicleNum), ENTITYNUM_FIELD_BITS }, // 10 bits fits all possible entity nums (2^10 = 1024). - AReis
 { PSF(vehTurnaroundTime), 32 },
@@ -1757,12 +1845,12 @@ netField_t	playerStateFields[] =
 { PSF(damageYaw), 8 },
 { PSF(damageCount), 8 },
 { PSF(inAirAnim), 1 }, //just transmit it for the sake of knowing right when on the client to play a land anim, it's only 1 bit
-{ PSF(eventParms[1]), 8 },
+{ PSF(eventParms[1]), SOUNDNUM_FIELD_BITS },
 { PSF(fd.forceSide), 2 }, //so we know if we should apply greyed out shaders to dark/light force enlightenment
 { PSF(saberAttackChainCount), 4 },
 { PSF(pm_type), 8 },
-{ PSF(externalEventParm), 8 },
-{ PSF(eventParms[0]), -16 },
+{ PSF(externalEventParm), SOUNDNUM_FIELD_BITS },
+{ PSF(eventParms[0]), SOUNDNUM_FIELD_BITS_S16 },
 { PSF(lookTarget), ENTITYNUM_FIELD_BITS },
 { PSF(vehOrientation[0]), 0 },
 { PSF(weaponChargeSubtractTime), 32 }, //? really need 32 bits??
@@ -1778,7 +1866,7 @@ netField_t	playerStateFields[] =
 { PSF(activeForcePass), 6 },
 { PSF(electrifyTime), 32 },
 { PSF(fd.forceJumpZStart), 0 },
-{ PSF(loopSound), 16 }, //rwwFIXMEFIXME: max sounds is 256, doesn't this only need to be 8?
+{ PSF(loopSound), SOUNDNUM_FIELD_BITS_16 }, //rwwFIXMEFIXME: max sounds is 256, doesn't this only need to be 8?
 { PSF(hasLookTarget), 1 },
 { PSF(saberBlocked), 8 },
 { PSF(damageType), 2 },
@@ -2099,6 +2187,21 @@ void MSG_WriteDeltaPlayerstate( msg_t *msg, struct playerState_s *from, struct p
 		Com_Memset (&dummy, 0, sizeof(dummy));
 	}
 
+	// a vehicle's own effects are events on its player state
+	playerState_t	stockFrom, stockTo;
+	if ( MSG_RemovesExtendedEffects( msg ) ) {
+		stockFrom = *from;
+		stockTo = *to;
+		if ( MSG_IsEffectEvent( stockFrom.externalEvent ) ) {
+			MSG_RemoveExtendedEffect( &stockFrom.externalEventParm );
+		}
+		if ( MSG_IsEffectEvent( stockTo.externalEvent ) ) {
+			MSG_RemoveExtendedEffect( &stockTo.externalEventParm );
+		}
+		from = &stockFrom;
+		to = &stockTo;
+	}
+
 //=====_OPTIMIZED_VEHICLE_NETWORKING=======================================================================
 #ifdef _OPTIMIZED_VEHICLE_NETWORKING
 	if ( isVehiclePS )
@@ -2184,7 +2287,7 @@ void MSG_WriteDeltaPlayerstate( msg_t *msg, struct playerState_s *from, struct p
 			}
 		} else {
 			// integer
-			MSG_WriteBits( msg, *toF, MSG_FieldBits( msg, field ) );
+			MSG_WriteBits( msg, MSG_FieldValue( msg, field, *toF ), MSG_FieldBits( msg, field ) );
 		}
 	}
 

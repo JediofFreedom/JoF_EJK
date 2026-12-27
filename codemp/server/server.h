@@ -66,7 +66,8 @@ typedef struct server_s {
 	int				snapshotCounter;	// incremented for each snapshot built
 	int				timeResidual;		// <= 1000 / sv_frame->value
 	int				nextFrameTime;		// when time > nextFrameTime, process world
-	char			*configstrings[MAX_CONFIGSTRINGS];
+	char			*configstrings[MAX_CONFIGSTRINGS_EXTENDED];
+	qboolean		extendedConfigstrings;	// this map uses those past MAX_CONFIGSTRINGS (jofcs)
 	svEntity_t		svEntities[MAX_GENTITIES];
 
 	char			*entityParsePoint;	// used during game VM init
@@ -196,7 +197,8 @@ typedef struct client_s {
 	int				lastUserInfoCount; //allow a certain number of changes within a certain time period -rww
 
 	int				oldServerTime;
-	qboolean		csUpdated[MAX_CONFIGSTRINGS];
+	qboolean		csUpdated[MAX_CONFIGSTRINGS_EXTENDED];
+	qboolean		extendedConfigstrings;	// asked for them when it connected (jofcs)
 
 	demoInfo_t		demo;
 
@@ -380,6 +382,9 @@ void SV_MasterShutdown (void);
 void SV_SetConfigstring( int index, const char *val );
 void SV_GetConfigstring( int index, char *buffer, int bufferSize );
 void SV_UpdateConfigstrings( client_t *client );
+const char *SV_ClientConfigstring( const client_t *client, int index );
+void SV_SetMessageFormat( const client_t *client, msg_t *msg );
+int SV_MaxMessageLength( const client_t *client );
 
 void SV_SetUserinfo( int index, const char *val );
 void SV_GetUserinfo( int index, char *buffer, int bufferSize );

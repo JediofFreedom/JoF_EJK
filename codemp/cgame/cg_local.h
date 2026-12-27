@@ -2212,8 +2212,9 @@ typedef struct cg_staticmodel_s {
 // be cleared when a tournament restart is done, allowing
 // all clients to begin playing instantly
 typedef struct cgs_s {
-	gameStateExtended_t	gameState;		// gamestate from server (CG_GetGameState)
-	qboolean		gameStateExtended;	// the engine gives the whole of it (cl_gameStateExtended)
+	gameStateWide_t	gameState;		// gamestate from server (CG_GetGameState)
+	qboolean		gameStateWide;		// the engine gives the whole of it (cl_gameStateWide)
+	qboolean		gameStateExtended;	// or its stock configstrings, whole (cl_gameStateExtended)
 	glconfig_t		glconfig;			// rendering configuration
 	float			screenXScale;		// derived from glconfig
 	float			screenYScale;
@@ -2305,8 +2306,8 @@ typedef struct cgs_s {
 	// locally derived information from gamestate
 	//
 	qhandle_t		gameModels[MAX_MODELS];
-	sfxHandle_t		gameSounds[MAX_SOUNDS];
-	fxHandle_t		gameEffects[MAX_FX];
+	sfxHandle_t		gameSounds[MAX_SOUNDS_EXTENDED];
+	fxHandle_t		gameEffects[MAX_FX_EXTENDED];
 	qhandle_t		gameIcons[MAX_ICONS];
 
 	int				numInlineModels;

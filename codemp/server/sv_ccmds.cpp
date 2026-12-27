@@ -2055,7 +2055,7 @@ void SV_RecordDemo( client_t *cl, char *demoName ) {
 	cl->demo.botReliableAcknowledge = cl->reliableSent;
 
 	// write out the gamestate message
-	MSG_Init( &msg, bufData, sizeof( bufData ) );
+	MSG_Init( &msg, bufData, SV_MaxMessageLength( cl ) );
 
 	// NOTE, MRE: all server->client messages now acknowledge
 	int tmp = cl->reliableSent;

@@ -116,6 +116,41 @@ static int G_FindConfigstringIndex( const char *name, int start, int max, qboole
 }
 
 /*
+================
+G_FindExtendedIndex
+
+A sound or effect index: in the stock configstrings as long as they have room, then in those
+past them where the engine has any (jofcs).
+================
+*/
+static int G_FindExtendedIndex( const char *name, int max, int extendedMax, int (*configstring)( int ) ) {
+	int		i;
+	char	s[MAX_STRING_CHARS];
+
+	if ( !VALIDSTRING( name ) ) {
+		return 0;
+	}
+
+	if ( trap->Cvar_VariableIntegerValue( "sv_maxConfigstrings" ) >= MAX_CONFIGSTRINGS_EXTENDED ) {
+		max = extendedMax;
+	}
+
+	for ( i=1 ; i<max ; i++ ) {
+		trap->GetConfigstring( configstring( i ), s, sizeof( s ) );
+		if ( !s[0] ) {
+			trap->SetConfigstring( configstring( i ), name );
+			return i;
+		}
+		if ( !strcmp( s, name ) ) {
+			return i;
+		}
+	}
+
+	trap->Error( ERR_DROP, "G_FindExtendedIndex: overflow (%i): %s", max, name );
+	return 0;
+}
+
+/*
 Ghoul2 Insert Start
 */
 
@@ -158,7 +193,7 @@ int	G_IconIndex( const char* name )
 
 int G_SoundIndex( const char *name ) {
 	assert(name && name[0]);
-	return G_FindConfigstringIndex (name, CS_SOUNDS, MAX_SOUNDS, qtrue);
+	return G_FindExtendedIndex( name, MAX_SOUNDS, MAX_SOUNDS_EXTENDED, BG_SoundConfigstring );
 }
 
 int G_SoundSetIndex(const char *name)
@@ -168,7 +203,7 @@ int G_SoundSetIndex(const char *name)
 
 int G_EffectIndex( const char *name )
 {
-	return G_FindConfigstringIndex (name, CS_EFFECTS, MAX_FX, qtrue);
+	return G_FindExtendedIndex( name, MAX_FX, MAX_FX_EXTENDED, BG_EffectConfigstring );
 }
 
 int G_BSPIndex( const char *name )

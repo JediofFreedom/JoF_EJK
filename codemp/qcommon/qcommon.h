@@ -44,6 +44,8 @@ typedef struct msg_s {
 	int		readcount;
 	int		bit;				// for bitwise reads and writes
 	int		entityBits;			// entity number width: 0 = GENTITYNUM_BITS, else GENTITYNUM_BITS_EXTENDED (jofents)
+	int		soundBits;			// sound number width: 0 = SOUNDNUM_BITS, else SOUNDNUM_BITS_EXTENDED (jofcs)
+	qboolean	extendedSounds;	// writing: this map has sounds or effects past the stock ones
 } msg_t;
 
 void MSG_Init (msg_t *buf, byte *data, int length);
@@ -163,8 +165,11 @@ qboolean	Sys_IsLANAddress (netadr_t adr);
 void		Sys_ShowIP(void);
 
 
-#define	MAX_MSGLEN				49152		// max length of a message, which may
+#define	MAX_MSGLEN				65532		// max length of a message, which may
 											// be fragmented into multiple packets
+#define	MAX_MSGLEN_CLASSIC		49152		// the most a client without jofcs has room for. The gamestate
+											// of a map with many sounds and entities can pass it.
+											// Fragment offsets are 16 bits, so there is no more to give.
 
 //rww - 6/28/02 - Changed from 16384 to match sof2's. This does seem rather huge, but I guess it doesn't really hurt anything.
 

@@ -429,7 +429,7 @@ the simple info query.
 */
 void SVC_Status( netadr_t from ) {
 	char	player[1024];
-	char	status[MAX_MSGLEN];
+	char	status[MAX_MSGLEN_CLASSIC];
 	int		i;
 	client_t	*cl;
 	playerState_t	*ps;
@@ -560,6 +560,8 @@ void SVC_Info( netadr_t from ) {
 	if( *gamedir ) {
 		Info_SetValueForKey( infostring, "game", gamedir );
 	}
+
+	Info_SetValueForKey( infostring, "jofcs", JOFCS_VALUE );	// more sounds and effects, to a client that asks
 
 	NET_OutOfBandPrint( NS_SERVER, from, "infoResponse\n%s", infostring );
 }

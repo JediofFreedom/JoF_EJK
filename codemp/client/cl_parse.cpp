@@ -582,6 +582,28 @@ static void CL_SetEntityBits( msg_t *msg, const char *serverinfo ) {
 
 /*
 ==================
+CL_SetSoundBits
+
+jofcs: the same for a server's sound and effect numbers, 10 bits wide on a connection that
+asked for the configstrings past the stock ones.
+==================
+*/
+static void CL_SetSoundBits( msg_t *msg, const char *serverinfo ) {
+	const qboolean extended = (qboolean)!strcmp( Info_ValueForKey( serverinfo, "jofcs" ), JOFCS_VALUE );
+
+	clc.soundBits = extended ? SOUNDNUM_BITS_EXTENDED : 0;
+	msg->soundBits = clc.soundBits;
+
+	if ( !clc.demoplaying && extended != clc.askedJofcs ) {
+		Com_Printf( S_COLOR_YELLOW "jofcs: we %s more sounds and effects, and the server %s them\n",
+			clc.askedJofcs ? "asked for" : "did not ask for", extended ? "sends" : "does not send" );
+	} else if ( extended ) {
+		Com_DPrintf( "jofcs: %d sounds and %d effects are on\n", MAX_SOUNDS_EXTENDED, MAX_FX_EXTENDED );
+	}
+}
+
+/*
+==================
 CL_ParseGamestate
 ==================
 */
@@ -608,6 +630,8 @@ void CL_ParseGamestate( msg_t *msg ) {
 	// classic entity numbers unless this gamestate's serverinfo says otherwise
 	clc.entityBits = 0;
 	msg->entityBits = 0;
+	clc.soundBits = 0;
+	msg->soundBits = 0;
 
 	// parse all the configstrings and baselines
 	cl.gameState.dataCount = 1;	// leave a 0 at the beginning for uninitialized configstrings
@@ -624,7 +648,7 @@ void CL_ParseGamestate( msg_t *msg ) {
 			start = msg->readcount;
 
 			i = MSG_ReadShort( msg );
-			if ( i < 0 || i >= MAX_CONFIGSTRINGS ) {
+			if ( i < 0 || i >= MAX_CONFIGSTRINGS_EXTENDED ) {
 				Com_Error( ERR_DROP, "configstring > MAX_CONFIGSTRINGS" );
 			}
 			s = MSG_ReadBigString( msg );
@@ -666,13 +690,14 @@ void CL_ParseGamestate( msg_t *msg ) {
 
 			len = strlen( s );
 
-			if ( len + 1 + cl.gameState.dataCount > MAX_GAMESTATE_CHARS_EXTENDED ) {
+			if ( len + 1 + cl.gameState.dataCount > MAX_GAMESTATE_CHARS_WIDE ) {
 				Com_Error( ERR_DROP, "MAX_GAMESTATE_CHARS exceeded" );
 			}
 
 			if ( i == CS_SERVERINFO ) {
 				// the server writes the configstrings before the baselines
 				CL_SetEntityBits( msg, s );
+				CL_SetSoundBits( msg, s );
 			}
 
 			// append it to the gameState string buffer
@@ -919,6 +944,7 @@ void CL_ParseServerMessage( msg_t *msg ) {
 
 	MSG_Bitstream(msg);
 	msg->entityBits = clc.entityBits;
+	msg->soundBits = clc.soundBits;
 
 	// get the reliable sequence acknowledge number
 	int oldReliableAcknowledge = clc.reliableAcknowledge;

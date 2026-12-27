@@ -768,6 +768,9 @@ typedef struct cgameImport_s {
 	// Only valid when the "cl_gameStateExtended" cvar is non-zero. The whole gamestate,
 	// which can pass GetGameState's stock 16000 characters on a 64-slot server.
 	void			(*GetGameStateExtended)					( gameStateExtended_t *gs );
+	// Only valid when the "cl_gameStateWide" cvar is non-zero. The same with the
+	// configstrings past the stock 1700 of a jofcs connection.
+	void			(*GetGameStateWide)						( gameStateWide_t *gs );
 
 } cgameImport_t;
 

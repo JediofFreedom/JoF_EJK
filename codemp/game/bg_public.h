@@ -188,6 +188,39 @@ Ghoul2 Insert End
 #error CS_PLAYERS_EXTENDED must start at CS_MAX and fit in MAX_CONFIGSTRINGS
 #endif
 
+// Sounds and effects past the stock ones (jofcs), after every other configstring.
+#define CS_SOUNDS_EXTENDED		MAX_CONFIGSTRINGS											// sounds 256-1023
+#define CS_EFFECTS_EXTENDED		(CS_SOUNDS_EXTENDED + MAX_SOUNDS_EXTENDED - MAX_SOUNDS)		// effects 64-255
+
+#if (CS_EFFECTS_EXTENDED + MAX_FX_EXTENDED - MAX_FX) != MAX_CONFIGSTRINGS_EXTENDED || MAX_CONFIGSTRINGS_EXTENDED != 2660
+#error the jofcs configstrings must end at MAX_CONFIGSTRINGS_EXTENDED, and JOFCS_VALUE must name it
+#endif
+
+static QINLINE int BG_SoundConfigstring( int sound ) {
+	return sound < MAX_SOUNDS ? CS_SOUNDS + sound : CS_SOUNDS_EXTENDED + ( sound - MAX_SOUNDS );
+}
+
+static QINLINE int BG_EffectConfigstring( int effect ) {
+	return effect < MAX_FX ? CS_EFFECTS + effect : CS_EFFECTS_EXTENDED + ( effect - MAX_FX );
+}
+
+// The sound or effect a configstring index belongs to, or -1.
+static QINLINE int BG_ConfigstringSound( int index ) {
+	if ( index >= CS_SOUNDS && index < CS_SOUNDS + MAX_SOUNDS )
+		return index - CS_SOUNDS;
+	if ( index >= CS_SOUNDS_EXTENDED && index < CS_EFFECTS_EXTENDED )
+		return MAX_SOUNDS + ( index - CS_SOUNDS_EXTENDED );
+	return -1;
+}
+
+static QINLINE int BG_ConfigstringEffect( int index ) {
+	if ( index >= CS_EFFECTS && index < CS_EFFECTS + MAX_FX )
+		return index - CS_EFFECTS;
+	if ( index >= CS_EFFECTS_EXTENDED && index < MAX_CONFIGSTRINGS_EXTENDED )
+		return MAX_FX + ( index - CS_EFFECTS_EXTENDED );
+	return -1;
+}
+
 // The runtime slot count: the bound of every "is this a player" test on the
 // client. It is 32 unless the serverinfo says jof64 (see CG_ParseServerinfo).
 // The server game module keeps MAX_CLIENTS, so shared bg code is unchanged there.
