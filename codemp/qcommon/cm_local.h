@@ -27,7 +27,7 @@ along with this program; if not, see <http://www.gnu.org/licenses/>.
 #include "cm_public.h"
 #include "qcommon/qcommon.h"
 
-#define	MAX_SUBMODELS			512
+#define	MAX_SUBMODELS			2048	// cgame: MAX_INLINE_MODELS
 #define	BOX_MODEL_HANDLE		(MAX_SUBMODELS-1)
 #define CAPSULE_MODEL_HANDLE	(MAX_SUBMODELS-2)
 

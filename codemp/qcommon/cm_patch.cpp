@@ -744,6 +744,20 @@ static inline void CM_SetBorderInward( facet_t *facet, cGrid_t *grid, int gridPl
 	}
 }
 
+// Size of the windings the current patch's facets are cut from. Patches inside the
+// stock world keep MAX_MAP_BOUNDS, so their collision stays bit-identical to other
+// clients and servers.
+static float	cm_windingExtent = MAX_MAP_BOUNDS;
+
+static float CM_WindingExtent( const vec3_t bounds[2] ) {
+	for ( int i = 0 ; i < 3 ; i++ ) {
+		if ( bounds[0][i] < -MAX_MAP_BOUNDS || bounds[1][i] > MAX_MAP_BOUNDS ) {
+			return MAX_MAP_BOUNDS_LARGE;
+		}
+	}
+	return MAX_MAP_BOUNDS;
+}
+
 /*
 ==================
 CM_ValidateFacet
@@ -762,7 +776,7 @@ static inline qboolean CM_ValidateFacet( facet_t *facet ) {
 	}
 
 	VectorCopy4( planes[ facet->surfacePlane ].plane, plane );
-	w = BaseWindingForPlane( plane,  plane[3] );
+	w = BaseWindingForPlane( plane,  plane[3], cm_windingExtent );
 	for ( j = 0 ; j < facet->numBorders && w ; j++ ) {
 		if ( facet->borderPlanes[j] == -1 ) {
 			FreeWinding(w);
@@ -785,13 +799,13 @@ static inline qboolean CM_ValidateFacet( facet_t *facet ) {
 	FreeWinding( w );
 
 	for ( j = 0 ; j < 3 ; j++ ) {
-		if ( bounds[1][j] - bounds[0][j] > MAX_MAP_BOUNDS ) {
+		if ( bounds[1][j] - bounds[0][j] > cm_windingExtent ) {
 			return qfalse;		// we must be missing a plane
 		}
-		if ( bounds[0][j] >= MAX_MAP_BOUNDS ) {
+		if ( bounds[0][j] >= cm_windingExtent ) {
 			return qfalse;
 		}
-		if ( bounds[1][j] <= -MAX_MAP_BOUNDS ) {
+		if ( bounds[1][j] <= -cm_windingExtent ) {
 			return qfalse;
 		}
 	}
@@ -813,7 +827,7 @@ static inline void CM_AddFacetBevels( facet_t *facet ) {
 
 	VectorCopy4( planes[ facet->surfacePlane ].plane, plane );
 
-	w = BaseWindingForPlane( plane,  plane[3] );
+	w = BaseWindingForPlane( plane,  plane[3], cm_windingExtent );
 	for ( j = 0 ; j < facet->numBorders && w ; j++ ) {
 		if (facet->borderPlanes[j] == facet->surfacePlane) continue;
 		VectorCopy4( planes[ facet->borderPlanes[j] ].plane, plane );
@@ -1213,6 +1227,7 @@ struct patchCollide_s	*CM_GeneratePatchCollide( int width, int height, vec3_t *p
 	c_totalPatchBlocks += ( grid.width - 1 ) * ( grid.height - 1 );
 
 	// generate a bsp tree for the surface
+	cm_windingExtent = CM_WindingExtent( pf->bounds );
 	CM_PatchCollideFromGrid( &grid, pf );
 
 	// expand by one unit for epsilon purposes
@@ -1719,7 +1734,7 @@ void CM_DrawDebugSurface( void (*drawPoly)(int color, int numPoints, float *poin
 			plane[3] += fabs(DotProduct(v1, v2));
 			//*/
 
-			w = BaseWindingForPlane( plane,  plane[3] );
+			w = BaseWindingForPlane( plane,  plane[3], CM_WindingExtent( pc->bounds ) );
 			for ( j = 0 ; j < facet->numBorders + 1 && w; j++ ) {
 				//
 				if (j < facet->numBorders) {

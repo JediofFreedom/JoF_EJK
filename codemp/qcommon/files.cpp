@@ -209,8 +209,8 @@ or configs will never get loaded from disk!
 
 typedef struct fileInPack_s {
 	char					*name;		// name of the file
-	unsigned long			pos;		// file info position in zip
-	unsigned long			len;		// uncompress file size
+	ZPOS64_T				pos;		// file info position in zip
+	ZPOS64_T				len;		// uncompress file size
 	struct	fileInPack_s*	next;		// next file in the hash
 } fileInPack_t;
 
@@ -383,7 +383,7 @@ typedef struct fileHandleData_s {
 	qboolean	closed;
 	char		ospath[MAX_OSPATH];
 	int			fileSize;
-	int			zipFilePos;
+	ZPOS64_T	zipFilePos;
 	int			zipFileLen;
 	qboolean	zipFile;
 	char		name[MAX_ZPATH];
@@ -1632,6 +1632,12 @@ static long FS_FOpenFileReadInternal( const char *filename, fileHandle_t *file, 
 					// case and separator insensitive comparisons
 					if ( !FS_FilenameCompare( pakFile->name, filename ) ) {
 						// found it!
+						if (pakFile->len > INT_MAX) {
+							// lengths and allocations are ints: refuse it rather than read a part of it
+							Com_Printf( S_COLOR_YELLOW "WARNING: %s in %s is larger than 2 GB and cannot be read\n", filename, pak->pakFilename );
+							if (file) *file = 0;
+							return -1;
+						}
 						if (queryOnly) {
 							if (identity) {
 								identity->generation = pak->sourceIdentity;
@@ -1702,7 +1708,7 @@ static long FS_FOpenFileReadInternal( const char *filename, fileHandle_t *file, 
 						fsh[*file].zipFile = qtrue;
 
 						// set the file position in the zip file (also sets the current file info)
-						unzSetOffset(fsh[*file].handleFiles.file.z, pakFile->pos);
+						unzSetOffset64(fsh[*file].handleFiles.file.z, pakFile->pos);
 
 						// open the file in the zip
 						unzOpenCurrentFile(fsh[*file].handleFiles.file.z);
@@ -1712,7 +1718,7 @@ static long FS_FOpenFileReadInternal( const char *filename, fileHandle_t *file, 
 						// in case the file was new
 						temp = zfi->filestream;
 						// set the file position in the zip file (also sets the current file info)
-						unzSetOffset(pak->handle, pakFile->pos);
+						unzSetOffset64(pak->handle, pakFile->pos);
 						// copy the file info into the unzip structure
 						Com_Memcpy( zfi, pak->handle, sizeof(unz_s) );
 						// we copy this back into the structure
@@ -2103,7 +2109,7 @@ int FS_Seek( fileHandle_t f, long offset, int origin ) {
 				if ( remainder == currentPosition ) {
 					return offset;
 				}
-				unzSetOffset(fsh[f].handleFiles.file.z, fsh[f].zipFilePos);
+				unzSetOffset64(fsh[f].handleFiles.file.z, fsh[f].zipFilePos);
 				unzOpenCurrentFile(fsh[f].handleFiles.file.z);
 				//fallthrough
 
@@ -2275,7 +2281,7 @@ long FS_ReadDLLInPAK(const char *filename, void **buffer) {
 					fsh[file].zipFile = qtrue;
 
 					// set the file position in the zip file (also sets the current file info)
-					unzSetOffset(fsh[file].handleFiles.file.z, pakFile->pos);
+					unzSetOffset64(fsh[file].handleFiles.file.z, pakFile->pos);
 
 					// open the file in the zip
 					unzOpenCurrentFile(fsh[file].handleFiles.file.z);
@@ -2600,7 +2606,8 @@ static pack_t *FS_LoadZipFile( const char *zipfile, const char *basename )
 	char			*namePtr;
 	struct zipEntry_t {
 		std::string name;
-		unsigned long pos, len, crc;
+		ZPOS64_T pos, len;
+		unsigned long crc;
 	};
 	std::vector<zipEntry_t> entries;
 	const bool fastCatalog = fs_zipCatalogFast && fs_zipCatalogFast->integer;
@@ -2665,7 +2672,7 @@ static pack_t *FS_LoadZipFile( const char *zipfile, const char *basename )
 		}
 		// Keep metadata from this walk; rebuilding the index must not reread
 		// the entire central directory just to recover offsets and CRCs.
-		entries.push_back({filename_inzip, unzGetOffset(uf), file_info.uncompressed_size, file_info.crc});
+		entries.push_back({filename_inzip, unzGetOffset64(uf), file_info.uncompressed_size, file_info.crc});
 		len += nameBytes;
 		err = fastCatalog ? unzGoToNextFileInfo(uf, &file_info, filename_inzip, sizeof(filename_inzip)) : unzGoToNextFile(uf);
 	}

@@ -368,7 +368,6 @@ public:
 	float			mSmoothFactor;
 
 	// GPU Data
-	mat3x4_t boneMatrices[72];
 	uint32_t uboOffset;
 
 	CBoneCache(const model_t *amod,const mdxaHeader_t *aheader) :
@@ -378,7 +377,6 @@ public:
 		assert(amod);
 		assert(aheader);
 
-		Com_Memset(boneMatrices, 0, sizeof(boneMatrices));
 		uboOffset = ~0U;
 
 		mSmoothingActive=false;
@@ -2453,7 +2451,7 @@ void G2_ProcessGeneratedSurfaceBolts(CGhoul2Info &ghoul2, mdxaBone_v &bonePtr, m
 #ifdef USE_VBO_GHOUL2
 static inline void vk_set_ghoul2_vbo_mesh( const CRenderSurface &RS, CRenderableSurface *surf, const int lod, const int surfaceIndex )
 {
-	if ( !vk.vboGhoul2Active )
+	if ( !vk.vboGhoul2Active || !RS.currentModel->data.glm->vboModels )
 		return;
 
 	surf->vboMesh = &RS.currentModel->data.glm->vboModels[lod].vboMeshes[RS.surfaceNum];

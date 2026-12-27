@@ -1126,6 +1126,14 @@ extern int ZEXPORT unzGetCurrentFileInfo64 (unzFile file,
                                                 szComment,commentBufferSize);
 }
 
+/* uLong has 32 bits on Windows: a size that does not fit is given as the largest one,
+   never cut down to a small number that looks valid. */
+local uLong unz64local_ClampToULong(ZPOS64_T size)
+{
+    const uLong largest = (uLong)-1;
+    return size > largest ? largest : (uLong)size;
+}
+
 extern int ZEXPORT unzGetCurrentFileInfo (unzFile file,
                                           unz_file_info * pfile_info,
                                           char * szFileName, uLong fileNameBufferSize,
@@ -1159,7 +1167,7 @@ extern int ZEXPORT unzGetCurrentFileInfo (unzFile file,
 
 
         pfile_info->compressed_size = (uLong)file_info64.compressed_size;
-        pfile_info->uncompressed_size = (uLong)file_info64.uncompressed_size;
+        pfile_info->uncompressed_size = unz64local_ClampToULong(file_info64.uncompressed_size);
 
     }
     return err;
@@ -1228,7 +1236,7 @@ local void unz64local_ExportCatalogInfo(const unz_file_info64* source,
     target->dosDate = source->dosDate;
     target->crc = source->crc;
     target->compressed_size = (uLong)source->compressed_size;
-    target->uncompressed_size = (uLong)source->uncompressed_size;
+    target->uncompressed_size = unz64local_ClampToULong(source->uncompressed_size);
     target->size_filename = source->size_filename;
     target->size_file_extra = source->size_file_extra;
     target->size_file_comment = source->size_file_comment;

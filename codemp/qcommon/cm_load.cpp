@@ -142,7 +142,8 @@ static void CMod_LoadSubmodels( const lump_t *l, clipMap_t &cm ) {
 	cm.cmodels = (struct cmodel_s *)Hunk_Alloc( count * sizeof( *cm.cmodels ), h_high );
 	cm.numSubModels = count;
 
-	if ( count > MAX_SUBMODELS ) {
+	// the last two handles are the temporary box and capsule models
+	if ( count > CAPSULE_MODEL_HANDLE ) {
 		Com_Error( ERR_DROP, "MAX_SUBMODELS exceeded" );
 	}
 

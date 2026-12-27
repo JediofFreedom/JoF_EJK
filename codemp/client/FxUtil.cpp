@@ -36,6 +36,7 @@ struct SEffectList
 
 SEffectList		effectList[MAX_EFFECTS];
 SEffectList		*nextValidEffect;
+static int		firstFreeEffect = 0;	// no slot below this one is free
 SFxHelper		theFxHelper;
 
 int				activeFx = 0;
@@ -60,6 +61,7 @@ bool FX_Free( bool templates )
 	}
 
 	activeFx = 0;
+	firstFreeEffect = 0;
 
 	theFxScheduler.Clean( templates );
 	return true;
@@ -83,6 +85,7 @@ void FX_Stop( void )
 	}
 
 	activeFx = 0;
+	firstFreeEffect = 0;
 
 	theFxScheduler.Clean(false);
 }
@@ -105,6 +108,7 @@ int	FX_Init( refdef_t* refdef )
 		}
 	}
 	nextValidEffect = &effectList[0];
+	firstFreeEffect = 0;
 
 #ifdef _DEBUG
 	fx_freeze = Cvar_Get("fx_freeze", "0", CVAR_CHEAT);
@@ -137,6 +141,10 @@ static void FX_FreeMember( SEffectList *obj )
 
 	// May as well mark this to be used next
 	nextValidEffect = obj;
+	if ( obj - effectList < firstFreeEffect )
+	{
+		firstFreeEffect = obj - effectList;
+	}
 
 	activeFx--;
 }
@@ -161,10 +169,11 @@ static SEffectList *FX_GetValidEffect()
 	SEffectList	*ef;
 
 	// Blah..plow through the list till we find something that is currently untainted
-	for ( i = 0, ef = effectList; i < MAX_EFFECTS; i++, ef++ )
+	for ( i = firstFreeEffect, ef = effectList + i; i < MAX_EFFECTS; i++, ef++ )
 	{
 		if ( ef->mEffect == 0 )
 		{
+			firstFreeEffect = i;
 			return ef;
 		}
 	}

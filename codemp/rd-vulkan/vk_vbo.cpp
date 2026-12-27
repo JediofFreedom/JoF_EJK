@@ -758,6 +758,10 @@ void R_BuildMDXM( model_t *mod, mdxmHeader_t *mdxm )
 	if ( !vk.vboGhoul2Active )
 		return;
 
+	// more bones than the shader has room for: skinned on the CPU instead
+	if ( mdxm->numBones > MAX_GPU_BONES )
+		return;
+
 	mdxmVBOModel_t		*vboModel;
 	mdxmSurface_t		*surf;
 	mdxmLOD_t			*lod;
