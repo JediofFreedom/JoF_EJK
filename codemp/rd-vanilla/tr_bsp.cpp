@@ -195,6 +195,9 @@ static	void R_LoadLightmaps( lump_t *l, const char *psMapName, world_t &worldDat
 		//this avoids this, but isn't the correct solution.
 		tr.numLightmaps++;
 	}
+	if ( tr.numLightmaps > MAX_LIGHTMAPS ) {
+		ri.Error( ERR_DROP, "MAX_LIGHTMAPS(%i) exceeded: %i", MAX_LIGHTMAPS, tr.numLightmaps );
+	}
 
 	// if we are in r_vertexLight mode, we don't need the lightmaps at all
 	if ( r_vertexLight->integer ) {

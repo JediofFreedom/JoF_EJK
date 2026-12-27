@@ -882,7 +882,7 @@ Ghoul2 Insert End
 	qboolean	bspInstance;
 } model_t;
 
-#define	MAX_MOD_KNOWN	1024
+#define	MAX_MOD_KNOWN	8192	// every brush model of the map takes one too
 
 void		R_ModelInit (void);
 void		R_InitDecals	(void);

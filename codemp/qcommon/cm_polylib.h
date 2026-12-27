@@ -42,6 +42,7 @@ typedef struct winding_s {
 #define	CLIP_EPSILON	0.1f
 
 #define MAX_MAP_BOUNDS			65535
+#define MAX_MAP_BOUNDS_LARGE	131071	// MAX_WORLD_COORD - 1, for geometry beyond MAX_MAP_BOUNDS
 
 // you can define on_epsilon in the makefile as tighter
 #ifndef	ON_EPSILON
@@ -50,7 +51,7 @@ typedef struct winding_s {
 
 winding_t	*AllocWinding (int points);
 winding_t	*CopyWinding (winding_t *w);
-winding_t	*BaseWindingForPlane (vec3_t normal, float dist);
+winding_t	*BaseWindingForPlane (vec3_t normal, float dist, float extent = MAX_MAP_BOUNDS);
 void	FreeWinding (winding_t *w);
 void	WindingBounds (winding_t *w, vec3_t mins, vec3_t maxs);
 

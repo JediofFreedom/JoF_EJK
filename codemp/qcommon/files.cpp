@@ -209,8 +209,8 @@ or configs will never get loaded from disk!
 
 typedef struct fileInPack_s {
 	char					*name;		// name of the file
-	unsigned long			pos;		// file info position in zip
-	unsigned long			len;		// uncompress file size
+	ZPOS64_T				pos;		// file info position in zip
+	ZPOS64_T				len;		// uncompress file size
 	struct	fileInPack_s*	next;		// next file in the hash
 } fileInPack_t;
 
@@ -342,7 +342,7 @@ static cvar_t *fs_restartCache;
 static cvar_t *fs_zipCatalogFast;
 static cvar_t *fs_metadataProbe;
 static std::string fs_restartConfiguration;
-static int			fs_readCount;			// total bytes read
+static int64_t		fs_readCount;			// total bytes read
 static int			fs_loadCount;			// total files read
 static int			fs_packFiles = 0;		// total number of files in packs
 
@@ -383,7 +383,7 @@ typedef struct fileHandleData_s {
 	qboolean	closed;
 	char		ospath[MAX_OSPATH];
 	int			fileSize;
-	int			zipFilePos;
+	ZPOS64_T	zipFilePos;
 	int			zipFileLen;
 	qboolean	zipFile;
 	char		name[MAX_ZPATH];
@@ -550,18 +550,27 @@ FS_fplength
 ================
 */
 
-long FS_fplength(FILE *h)
-{
-	long		pos;
-	long		end;
+// 64 bits, as a long stops at 2 GB on Windows
+#ifdef _WIN32
+	#define FS_ftell64 _ftelli64
+	#define FS_fseek64 _fseeki64
+#else
+	#define FS_ftell64 ftello
+	#define FS_fseek64 fseeko
+#endif
 
-	pos = ftell(h);
+int64_t FS_fplength(FILE *h)
+{
+	int64_t		pos;
+	int64_t		end;
+
+	pos = FS_ftell64(h);
 	if ( pos == EOF )
 		return EOF;
 
-	fseek(h, 0, SEEK_END);
-	end = ftell(h);
-	fseek(h, pos, SEEK_SET);
+	FS_fseek64(h, 0, SEEK_END);
+	end = FS_ftell64(h);
+	FS_fseek64(h, pos, SEEK_SET);
 
 	return end;
 }
@@ -1527,7 +1536,12 @@ separate file or a ZIP file.
 */
 extern qboolean		com_fullyInitialized;
 
-static long FS_FOpenFileReadInternal( const char *filename, fileHandle_t *file, qboolean uniqueFILE, fsReadFileIdentity_t *identity, qboolean markReferenced, qboolean pathsLocked = qfalse ) {
+// Most code keeps lengths in ints, so only a caller that asks for it gets a file over
+// 2 GB: the readers of map files, which take up to 4 GB (the offsets in a .bsp are
+// 32 bits). A pk3's index gives UINT32_MAX for anything larger. A 32-bit program has
+// no room for one.
+static int64_t FS_FOpenFileReadInternal( const char *filename, fileHandle_t *file, qboolean uniqueFILE, fsReadFileIdentity_t *identity, qboolean markReferenced, qboolean pathsLocked = qfalse, qboolean largeFile = qfalse ) {
+	const int64_t	maxLength = ( largeFile && sizeof(size_t) > 4 ) ? int64_t(UINT32_MAX) - 1 : int64_t(INT_MAX);
 	searchpath_t	*search;
 	char			*netpath;
 	pack_t			*pak;
@@ -1632,6 +1646,12 @@ static long FS_FOpenFileReadInternal( const char *filename, fileHandle_t *file, 
 					// case and separator insensitive comparisons
 					if ( !FS_FilenameCompare( pakFile->name, filename ) ) {
 						// found it!
+						if (pakFile->len > uint64_t(maxLength)) {
+							// refuse it rather than read a part of it
+							Com_Printf( S_COLOR_YELLOW "WARNING: %s in %s is larger than %i GB and cannot be read\n", filename, pak->pakFilename, maxLength > INT_MAX ? 4 : 2 );
+							if (file) *file = 0;
+							return -1;
+						}
 						if (queryOnly) {
 							if (identity) {
 								identity->generation = pak->sourceIdentity;
@@ -1702,7 +1722,7 @@ static long FS_FOpenFileReadInternal( const char *filename, fileHandle_t *file, 
 						fsh[*file].zipFile = qtrue;
 
 						// set the file position in the zip file (also sets the current file info)
-						unzSetOffset(fsh[*file].handleFiles.file.z, pakFile->pos);
+						unzSetOffset64(fsh[*file].handleFiles.file.z, pakFile->pos);
 
 						// open the file in the zip
 						unzOpenCurrentFile(fsh[*file].handleFiles.file.z);
@@ -1712,7 +1732,7 @@ static long FS_FOpenFileReadInternal( const char *filename, fileHandle_t *file, 
 						// in case the file was new
 						temp = zfi->filestream;
 						// set the file position in the zip file (also sets the current file info)
-						unzSetOffset(pak->handle, pakFile->pos);
+						unzSetOffset64(pak->handle, pakFile->pos);
 						// copy the file info into the unzip structure
 						Com_Memcpy( zfi, pak->handle, sizeof(unz_s) );
 						// we copy this back into the structure
@@ -1769,7 +1789,7 @@ static long FS_FOpenFileReadInternal( const char *filename, fileHandle_t *file, 
 					if (fs_metadataProbe && fs_metadataProbe->integer && FS_LooseFileDefinitelyMissing(netpath)) continue;
 					FILE *probe = fopen(netpath, "rb");
 					if (!probe) continue;
-					const long length = FS_fplength(probe);
+					const int64_t length = FS_fplength(probe);
 					fclose(probe);
 					if (identity && length >= 0) { identity->provider = 2; identity->size = uint64_t(length); }
 					return length;
@@ -1873,7 +1893,15 @@ static long FS_FOpenFileReadInternal( const char *filename, fileHandle_t *file, 
 				}
 	#endif
 	#endif // dedicated
-				return FS_fplength(fsh[*file].handleFiles.file.o);
+				const int64_t length = FS_fplength(fsh[*file].handleFiles.file.o);
+				if (length > maxLength) {
+					Com_Printf( S_COLOR_YELLOW "WARNING: %s is larger than %i GB and cannot be read\n", filename, maxLength > INT_MAX ? 4 : 2 );
+					fclose( fsh[*file].handleFiles.file.o );
+					fsh[*file].handleFiles.file.o = NULL;
+					*file = 0;
+					return -1;
+				}
+				return length;
 			}
 		}
 	}
@@ -1890,7 +1918,7 @@ static long FS_FOpenFileReadInternal( const char *filename, fileHandle_t *file, 
 }
 
 long FS_FOpenFileRead(const char *filename, fileHandle_t *file, qboolean uniqueFILE) {
-	return FS_FOpenFileReadInternal(filename, file, uniqueFILE, NULL, qfalse);
+	return (long)FS_FOpenFileReadInternal(filename, file, uniqueFILE, NULL, qfalse);
 }
 
 qboolean FS_GetReadFileIdentity(const char *qpath, fsReadFileIdentity_t *identity, qboolean markReferenced) {
@@ -2103,7 +2131,7 @@ int FS_Seek( fileHandle_t f, long offset, int origin ) {
 				if ( remainder == currentPosition ) {
 					return offset;
 				}
-				unzSetOffset(fsh[f].handleFiles.file.z, fsh[f].zipFilePos);
+				unzSetOffset64(fsh[f].handleFiles.file.z, fsh[f].zipFilePos);
 				unzOpenCurrentFile(fsh[f].handleFiles.file.z);
 				//fallthrough
 
@@ -2275,7 +2303,7 @@ long FS_ReadDLLInPAK(const char *filename, void **buffer) {
 					fsh[file].zipFile = qtrue;
 
 					// set the file position in the zip file (also sets the current file info)
-					unzSetOffset(fsh[file].handleFiles.file.z, pakFile->pos);
+					unzSetOffset64(fsh[file].handleFiles.file.z, pakFile->pos);
 
 					// open the file in the zip
 					unzOpenCurrentFile(fsh[file].handleFiles.file.z);
@@ -2410,6 +2438,52 @@ qboolean FS_GameDirHasDLL( const char *game, const char *filename ) {
 	return qfalse;
 }
 
+// FS_Read for any length. Returns how much was read.
+static int64_t FS_ReadWhole( byte *buffer, int64_t length, fileHandle_t h ) {
+	const int64_t	step = 1024 * 1024 * 1024;
+	int64_t			done = 0;
+
+	while ( done < length ) {
+		const int want = (int)Q_min( step, length - done );
+		const int got = FS_Read( buffer + done, want, h );
+		if ( got > 0 ) {
+			done += got;
+		}
+		if ( got != want ) {
+			break;
+		}
+	}
+	return done;
+}
+
+/*
+============
+FS_ReadMapFile
+
+Reads a .bsp of up to 4 GB into a buffer for Z_Free. Returns its length, or -1 if there
+is no such file.
+============
+*/
+int64_t FS_ReadMapFile( const char *qpath, void **buffer ) {
+	fileHandle_t	h;
+
+	*buffer = NULL;
+	const int64_t length = FS_FOpenFileReadInternal( qpath, &h, qfalse, NULL, qfalse, qfalse, qtrue );
+	if ( !h ) {
+		return -1;
+	}
+
+	*buffer = Z_MallocLarge( length, TAG_BSP_DISKIMAGE );
+	const int64_t got = FS_ReadWhole( (byte *)*buffer, length, h );
+	FS_FCloseFile( h );
+	if ( got != length ) {
+		Z_Free( *buffer );
+		*buffer = NULL;
+		Com_Error( ERR_DROP, "%s could not be read whole", qpath );
+	}
+	return length;
+}
+
 /*
 ============
 FS_ReadFile
@@ -2477,7 +2551,8 @@ long FS_ReadFile( const char *qpath, void **buffer ) {
 	}
 
 	// look for it in the filesystem or pack files
-	len = FS_FOpenFileRead( qpath, &h, qfalse );
+	const int64_t length = FS_FOpenFileReadInternal( qpath, &h, qfalse, NULL, qfalse, qfalse, (qboolean)FS_IsExt( qpath, ".bsp", strlen( qpath ) ) );
+	len = (long)Q_min( length, int64_t(LONG_MAX) );
 	if ( h == 0 ) {
 		if ( buffer ) {
 			*buffer = NULL;
@@ -2504,16 +2579,16 @@ long FS_ReadFile( const char *qpath, void **buffer ) {
 
 	fs_loadCount++;
 
-	buf = (byte*)Z_Malloc( len+1, TAG_FILESYS, qfalse);
-	buf[len]='\0';	// because we're not calling Z_Malloc with optional trailing 'bZeroIt' bool
+	buf = (byte*)Z_MallocLarge( length+1, TAG_FILESYS, qfalse);
+	buf[length]='\0';	// because we're not calling Z_Malloc with optional trailing 'bZeroIt' bool
 	*buffer = buf;
 
 //	Z_Label(buf, qpath);
 
-	FS_Read (buf, len, h);
+	FS_ReadWhole( buf, length, h );
 
 	// guarantee that it will have a trailing 0 for string operations
-	buf[len] = 0;
+	buf[length] = 0;
 	FS_FCloseFile( h );
 
 	// if we are journalling and it is a config file, write it to the journal file
@@ -2600,7 +2675,8 @@ static pack_t *FS_LoadZipFile( const char *zipfile, const char *basename )
 	char			*namePtr;
 	struct zipEntry_t {
 		std::string name;
-		unsigned long pos, len, crc;
+		ZPOS64_T pos, len;
+		unsigned long crc;
 	};
 	std::vector<zipEntry_t> entries;
 	const bool fastCatalog = fs_zipCatalogFast && fs_zipCatalogFast->integer;
@@ -2665,7 +2741,7 @@ static pack_t *FS_LoadZipFile( const char *zipfile, const char *basename )
 		}
 		// Keep metadata from this walk; rebuilding the index must not reread
 		// the entire central directory just to recover offsets and CRCs.
-		entries.push_back({filename_inzip, unzGetOffset(uf), file_info.uncompressed_size, file_info.crc});
+		entries.push_back({filename_inzip, unzGetOffset64(uf), file_info.uncompressed_size, file_info.crc});
 		len += nameBytes;
 		err = fastCatalog ? unzGoToNextFileInfo(uf, &file_info, filename_inzip, sizeof(filename_inzip)) : unzGoToNextFile(uf);
 	}

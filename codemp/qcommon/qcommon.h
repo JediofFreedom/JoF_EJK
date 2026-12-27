@@ -671,6 +671,9 @@ int		FS_Read( void *buffer, int len, fileHandle_t f );
 void	FS_FCloseFile( fileHandle_t f );
 // note: you can't just fclose from another DLL, due to MS libc issues
 
+int64_t	FS_ReadMapFile( const char *qpath, void **buffer );
+// a .bsp of up to 4 GB, in a buffer for Z_Free; returns the length or -1
+
 long		FS_ReadFile( const char *qpath, void **buffer );
 // returns the length of the file
 // a null buffer will just return the file length without loading
@@ -800,7 +803,7 @@ void 		NORETURN QDECL Com_Error( int code, const char *fmt, ... );
 void 		NORETURN Com_Quit_f( void );
 int			Com_EventLoop( void );
 int			Com_Milliseconds( void );	// will be journaled properly
-uint32_t	Com_BlockChecksum( const void *buffer, int length );
+uint32_t	Com_BlockChecksum( const void *buffer, size_t length );
 char		*Com_MD5File(const char *filename, int length, const char *prefix, int prefix_len);
 int      Com_HashKey(char *string, int maxlen);
 int			Com_Filter(char *filter, char *name, int casesensitive);
@@ -930,6 +933,7 @@ void *S_Malloc	( int iSize );					// NOT 0 filled memory only for small allocati
 #endif
 void  Z_MorphMallocTag( void *pvBuffer, memtag_t eDesiredTag );
 void  Z_Validate( void );
+void *Z_MallocLarge( size_t iSize, memtag_t eTag, qboolean bZeroit = qfalse );	// the same for a block that can pass 2 GB
 int   Z_MemSize	( memtag_t eTag );
 void  Z_TagFree	( memtag_t eTag );
 void  Z_Free	( void *ptr );

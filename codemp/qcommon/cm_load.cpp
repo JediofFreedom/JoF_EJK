@@ -142,7 +142,8 @@ static void CMod_LoadSubmodels( const lump_t *l, clipMap_t &cm ) {
 	cm.cmodels = (struct cmodel_s *)Hunk_Alloc( count * sizeof( *cm.cmodels ), h_high );
 	cm.numSubModels = count;
 
-	if ( count > MAX_SUBMODELS ) {
+	// the last two handles are the temporary box and capsule models
+	if ( count > CAPSULE_MODEL_HANDLE ) {
 		Com_Error( ERR_DROP, "MAX_SUBMODELS exceeded" );
 	}
 
@@ -681,14 +682,9 @@ static void CM_LoadMap_Actual( const char *name, qboolean clientload, int *check
 	//	then discard it after that...
 	//
 	buf = NULL;
-	fileHandle_t h;
-	const int iBSPLen = FS_FOpenFileRead( name, &h, qfalse );
-	if (h)
+	const int64_t iBSPLen = FS_ReadMapFile( name, &newBuff );
+	if (newBuff)
 	{
-		newBuff = Z_Malloc( iBSPLen, TAG_BSP_DISKIMAGE );
-		FS_Read( newBuff, iBSPLen, h);
-		FS_FCloseFile( h );
-
 		buf = (int*) newBuff;	// so the rest of the code works as normal
 		if (&cm == &cmg)
 		{
